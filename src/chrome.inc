@@ -282,7 +282,7 @@ static void show_content(gboolean defaults){
     gtk_box_pack_start(GTK_BOX(outer),sc,TRUE,TRUE,0);
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
     gtk_container_set_border_width(GTK_CONTAINER(box),24);gtk_container_add(GTK_CONTAINER(sc),box);
-    static const char *names[]={"Mobile website","JavaScript","Images","Audio and video","WebGL","Web Audio","WebRTC","Autoplay"};
+    static const char *names[]={"Mobile website","JavaScript","Images","Audio and video","WebGL","Web Audio","WebRTC","Autoplay","Downloaded fonts","Third-party scripts","Third-party frames","Known ad / tracker domains"};
     GtkWidget *checks[G_N_ELEMENTS(names)];
     for(guint i=0;i<G_N_ELEMENTS(names);i++){
         checks[i]=gtk_check_button_new_with_label(names[i]);
@@ -290,29 +290,36 @@ static void show_content(gboolean defaults){
         gtk_widget_set_size_request(checks[i],-1,64);gtk_box_pack_start(GTK_BOX(box),checks[i],FALSE,FALSE,0);
         divider(box);
     }
-    GtkWidget *pin=NULL;
+    GtkWidget *pin=NULL,*site_save=NULL;
     if(!defaults){
         pin=gtk_check_button_new_with_label("Keep tab loaded");gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(pin),t->pinned);
         gtk_widget_set_size_request(pin,-1,64);gtk_box_pack_start(GTK_BOX(box),pin,FALSE,FALSE,0);
+        site_save=gtk_check_button_new_with_label("Remember for this website");
+        gtk_widget_set_sensitive(site_save,!t->private_tab && web_uri(t->uri));gtk_widget_set_size_request(site_save,-1,64);
+        gtk_box_pack_start(GTK_BOX(box),site_save,FALSE,FALSE,0);
     }
     GtkWidget *hint=gtk_label_new(defaults?"Applies to new tabs.":"Changes reload the page and can lose unsaved forms.");
     gtk_label_set_line_wrap(GTK_LABEL(hint),TRUE);style(hint,"kw-meta");gtk_box_pack_start(GTK_BOX(box),hint,FALSE,FALSE,0);
     gtk_dialog_add_button(GTK_DIALOG(d),"Full",1);gtk_dialog_add_button(GTK_DIALOG(d),"Text only",2);
+    gtk_dialog_add_button(GTK_DIALOG(d),"Light",3);
     gtk_widget_show_all(d);
     int response;
-    while((response=gtk_dialog_run(GTK_DIALOG(d)))==1 || response==2){
-        for(guint i=1;i<G_N_ELEMENTS(names);i++)gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]),response==1);
+    while((response=gtk_dialog_run(GTK_DIALOG(d)))==1 || response==2 || response==3){
+        guint preset=response==1?FULL_CONTENT:response==3?(JAVASCRIPT|IMAGES|THIRD_SCRIPTS|THIRD_FRAMES):0;
+        for(guint i=1;i<G_N_ELEMENTS(names);i++)gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]),!!(preset&(1u<<i)));
     }
     if(response==GTK_RESPONSE_ACCEPT){
         guint next=0;
         for(guint i=0;i<G_N_ELEMENTS(names);i++)if(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(checks[i])))next|=1u<<i;
-        if(defaults){default_content=next;g_key_file_set_integer(records,"Settings","Content",(int)next);save_records();}
+        if(defaults){default_content=next;g_key_file_set_integer(records,"Settings","Content",(int)next);g_key_file_set_integer(records,"Settings","ContentVersion",2);save_records();}
         else{
             int index=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);
             if(index>=0){
                 t=tab_at(index);t->pinned=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(pin));schedule_session();
-                if(t->content!=next){
-                    t->content=next;
+                gboolean changed=t->content!=next;
+                t->content=next;t->content_override=TRUE;
+                if(site_save && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(site_save))){remember_site(t);t->content_override=FALSE;}
+                if(changed){
                     if(t->view){apply_content(t);webkit_web_view_reload(t->view);}
                 }
             }
@@ -321,7 +328,7 @@ static void show_content(gboolean defaults){
     gtk_widget_destroy(d);if(page)g_object_unref(page);
 }
 static void entry_go(GtkEntry *e,GtkEntryIconPosition pos,GdkEvent *event,gpointer p){
-    (void)event;(void)p;if(pos==GTK_ENTRY_ICON_SECONDARY)entered(e,NULL);
+    (void)event;(void)p;if(pos==GTK_ENTRY_ICON_SECONDARY)entered(e,NULL);else show_site_info();
 }
 static void chrome_css(void){
     static const char css[]=
@@ -370,6 +377,7 @@ static void make_window(void){
     gtk_entry_set_width_chars(GTK_ENTRY(address),4);gtk_widget_set_size_request(address,100,56);
     gtk_widget_set_valign(address,GTK_ALIGN_CENTER);
     gtk_entry_set_icon_from_icon_name(GTK_ENTRY(address),GTK_ENTRY_ICON_SECONDARY,"go-next-symbolic");
+    gtk_entry_set_icon_activatable(GTK_ENTRY(address),GTK_ENTRY_ICON_PRIMARY,TRUE);
     gtk_entry_set_icon_activatable(GTK_ENTRY(address),GTK_ENTRY_ICON_SECONDARY,TRUE);
     gtk_entry_set_icon_tooltip_text(GTK_ENTRY(address),GTK_ENTRY_ICON_SECONDARY,"Go");
     g_signal_connect(address,"icon-release",G_CALLBACK(entry_go),NULL);

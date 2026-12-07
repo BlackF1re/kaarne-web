@@ -62,7 +62,14 @@ jobs:
       - name: Install native test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth xdotool dbus-daemon bubblewrap
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth xdotool dbus-daemon bubblewrap apparmor
+      - name: Allow bubblewrap user namespaces on the disposable CI runner
+        run: |
+          if ! bwrap --unshare-user --uid 0 --gid 0 --ro-bind / / /bin/true; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile kaarne-ci-bwrap /usr/bin/bwrap flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/kaarne-ci-bwrap
+            sudo apparmor_parser -r /etc/apparmor.d/kaarne-ci-bwrap
+            bwrap --unshare-user --uid 0 --gid 0 --ro-bind / / /bin/true
+          fi
       - name: Render local fixture and measure process PSS
         run: |
           python3 -m py_compile tests/smoke.py tests/memory.py

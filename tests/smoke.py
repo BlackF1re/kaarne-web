@@ -54,6 +54,10 @@ def run(browser, url, title, env):
                 sample(proc.pid, title, 5)
                 subprocess.run(['xdotool','windowfocus','--sync',wid],check=True,timeout=5)
                 subprocess.run(['xdotool','key','ctrl+q'],check=True,timeout=5)
+                if url:
+                    # The browser explicitly confirms quitting loaded tabs.
+                    time.sleep(.5)
+                    subprocess.run(['xdotool','key','Return'],check=True,timeout=5)
                 if proc.wait(timeout=20) != 0:
                     raise RuntimeError('graceful browser shutdown failed')
                 return

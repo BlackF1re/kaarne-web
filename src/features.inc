@@ -10,7 +10,7 @@ static void save_session(void){
     if(!tabs || !session_path || restoring || closing_window)return;
     if(!restore_sessions){g_remove(session_path);return;}
     GKeyFile *file=g_key_file_new();
-    int n=0, selected=0;
+    int n=0, selected=0;gsize budget=2*1024*1024;
     for(int i=0;i<count();i++){
         Tab *t=tab_at(i);if(t->private_tab)continue;
         if(t==active())selected=n;
@@ -26,13 +26,15 @@ static void save_session(void){
         if(state){
             GBytes *bytes=webkit_web_view_session_state_serialize(state);
             gsize size=0;const guchar *raw=g_bytes_get_data(bytes,&size);
-            if(size && size<=256*1024){
+            if(size && size<=256*1024 && size<=budget){
+                budget-=size;
                 char *encoded=g_base64_encode(raw,size);g_key_file_set_string(file,group,"State",encoded);g_free(encoded);
             }
             g_bytes_unref(bytes);if(t->view)webkit_web_view_session_state_unref(state);
         }
         g_free(group);
     }
+    g_key_file_set_integer(file,"Session","ContentVersion",2);
     g_key_file_set_integer(file,"Session","Count",n);g_key_file_set_integer(file,"Session","Active",selected);
     gsize len=0;char *data=g_key_file_to_data(file,&len,NULL);
     GError *error=NULL;
@@ -48,7 +50,7 @@ static void schedule_session(void){
 }
 static void restore_session(void){
     GStatBuf st;
-    if(g_stat(session_path,&st)!=0 || st.st_size>48*1024*1024)return;
+    if(g_stat(session_path,&st)!=0 || st.st_size>4*1024*1024)return;
     GKeyFile *file=g_key_file_new();
     if(!g_key_file_load_from_file(file,session_path,G_KEY_FILE_NONE,NULL)){g_key_file_unref(file);return;}
     int n=CLAMP(g_key_file_get_integer(file,"Session","Count",NULL),0,MAX_TABS);
@@ -62,6 +64,7 @@ static void restore_session(void){
                 g_free(t->uri);t->uri=g_strdup(uri);
                 g_free(t->title);t->title=g_key_file_get_string(file,group,"Title",NULL);
                 t->content=(guint)g_key_file_get_integer(file,group,"Content",NULL)&(FULL_CONTENT|MOBILE);
+                if(!g_key_file_has_key(file,"Session","ContentVersion",NULL))t->content|=FONTS|THIRD_SCRIPTS|THIRD_FRAMES;
                 t->pinned=g_key_file_get_boolean(file,group,"Pinned",NULL);
                 t->content_override=g_key_file_get_boolean(file,group,"Override",NULL);
                 double z=g_key_file_get_double(file,group,"Zoom",NULL);if(z>=0.5 && z<=2.5)t->zoom=z;
@@ -163,8 +166,8 @@ static void cleared(GObject *o,GAsyncResult *res,gpointer p){
     else{msg(e?e->message:"Unable to clear website data.");g_clear_error(&e);}
 }
 static void clear_data(void){
-    if(!context){msg("Open a website before clearing stored website data.");return;}
     if(!confirm("Clear all stored website data, cookies and cache? This signs you out of sites."))return;
+    ensure_context();
     webkit_website_data_manager_clear(webkit_web_context_get_website_data_manager(context),WEBKIT_WEBSITE_DATA_ALL,0,NULL,cleared,NULL);
 }
 static void page_saved(GObject *o,GAsyncResult *res,gpointer p){
