@@ -62,7 +62,7 @@ jobs:
           mkdir -p results
           # Outer Docker policy permits nested namespaces; WebKit sandbox remains enabled.
           # No privileged mode, device mounts, credentials or external browsing.
-          docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container \
+          docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined \
             -e SUITE -v "$PWD:/src:ro" -v "$PWD/results:/results" "debian:$SUITE" sh -ec '
               apt-get update
               apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libwpewebkit-2.0-dev python3 xvfb xauth dbus-daemon bubblewrap fonts-dejavu-core libgl1-mesa-dri
@@ -74,7 +74,7 @@ jobs:
               chown tester:tester /results
               PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m py_compile /src/tests/engine_bench.py /src/tests/memory.py
               sh -n /src/experiments/memory-snapshot.sh /src/experiments/build-wpe.sh
-              runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime bwrap --unshare-user --uid 0 --gid 0 --ro-bind / / /bin/true
+              runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --ro-bind / / --proc /proc /bin/true
               runuser -u tester -- sh -c "sh /src/experiments/memory-snapshot.sh \$\$ 1 1" > /results/sampler-check.tsv
               runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime WPE_PLATFORM=headless dbus-run-session -- xvfb-run -a -s "-screen 0 758x944x24" python3 /src/tests/engine_bench.py /tmp/probes/probe-gtk $(for b in $bin; do printf "/tmp/probes/%s " "$b"; done) > /results/measurements.jsonl
             '
