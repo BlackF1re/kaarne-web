@@ -1,0 +1,30 @@
+CC ?= cc
+PKG_CONFIG ?= pkg-config
+PREFIX ?= /usr/local
+PROFILE ?= generic
+BUILD = build/$(PROFILE)
+PKGS = gtk+-3.0 webkit2gtk-4.1
+CFLAGS ?= -Os
+COMMON = -std=c11 -Wall -Wextra -Werror -Wno-deprecated-declarations -fPIE -fstack-protector-strong -D_FORTIFY_SOURCE=2
+LINK = -pie -Wl,-z,relro,-z,now
+ifeq ($(PROFILE),cortex-a8)
+TUNE = -mcpu=cortex-a8 -mfpu=neon -mfloat-abi=hard -mthumb -flto -DKAARNE_DEFAULT_EINK=1
+else ifeq ($(PROFILE),generic)
+TUNE =
+else
+$(error Unknown PROFILE: $(PROFILE))
+endif
+.PHONY: all test install clean
+all: $(BUILD)/kaarne-web
+$(BUILD)/kaarne-web: src/main.c Makefile
+	mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(COMMON) $(CFLAGS) $(TUNE) $(shell $(PKG_CONFIG) --cflags $(PKGS)) $< -o $@ $(LDFLAGS) $(LINK) $(shell $(PKG_CONFIG) --libs $(PKGS))
+test: all
+	$(BUILD)/kaarne-web --self-test
+	$(BUILD)/kaarne-web --version
+install: all
+	install -Dm755 $(BUILD)/kaarne-web $(DESTDIR)$(PREFIX)/bin/kaarne-web
+	install -Dm644 data/kaarne-web.desktop $(DESTDIR)$(PREFIX)/share/applications/kaarne-web.desktop
+	install -Dm644 data/kaarne-web.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/kaarne-web.svg
+clean:
+	rm -rf build
