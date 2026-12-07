@@ -26,6 +26,9 @@ static unsigned frames;
 static gboolean ready,loaded,passed;
 static gint64 start;
 static int result=1;
+#ifdef PROBE_WPE_X11
+#include "wpe-x11.inc"
+#endif
 #ifdef PROBE_GTK
 static gboolean draw_frame(GtkWidget *w,cairo_t *cr,gpointer p){
     (void)w;(void)cr;(void)p;frames++;return FALSE;
@@ -47,7 +50,7 @@ static void shm_buffer(void *p,struct wpe_fdo_shm_exported_buffer *b){
 static const struct wpe_view_backend_exportable_fdo_client callbacks={
     .export_buffer_resource=raw_buffer,.export_shm_buffer=shm_buffer
 };
-#else
+#elif !defined(PROBE_WPE_X11)
 static void frame(WPEView *v,WPEBuffer *b,gpointer p){
     (void)v;(void)p;if(wpe_buffer_get_width(b)>0 && wpe_buffer_get_height(b)>0)frames++;
 }
@@ -115,7 +118,7 @@ int main(int argc,char **argv){
     int width=atoi(argv[3]),height=atoi(argv[4]);
     if(width<200 || width>4096 || height<200 || height>4096)return 2;
     gboolean compact=!strcmp(argv[2],"compact");
-#ifdef PROBE_GTK
+#if defined(PROBE_GTK) || defined(PROBE_WPE_X11)
     if(!gtk_init_check(NULL,NULL))return 2;
 #elif defined(PROBE_LEGACY)
     if(!wpe_fdo_initialize_shm())return 2;
@@ -161,11 +164,25 @@ int main(int argc,char **argv){
     WebKitWebView *view=WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,"backend",wrapper,"web-context",context,"network-session",session,"settings",settings,NULL));
     wpe_view_backend_add_activity_state(backend,wpe_view_activity_state_visible|wpe_view_activity_state_in_window|wpe_view_activity_state_focused);
 #else
+#ifdef PROBE_WPE_X11
+    WPEDisplay *display=WPE_DISPLAY(g_object_new(kw_display_get_type(),NULL));
+    if(!wpe_display_connect(display,NULL))return 2;
+    WebKitWebView *view=WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,"display",display,"web-context",context,"network-session",session,"settings",settings,NULL));
+    g_object_unref(display);
+#else
     WebKitWebView *view=WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,"web-context",context,"network-session",session,"settings",settings,NULL));
+#endif
     WPEView *platform=webkit_web_view_get_wpe_view(view);
     if(!platform || !wpe_view_get_toplevel(platform)){g_printerr("No platform view/toplevel\n");return 2;}
     wpe_toplevel_resize(wpe_view_get_toplevel(platform),width,height);
+#ifdef PROBE_WPE_X11
+    GtkWidget *window=gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_decorated(GTK_WINDOW(window),FALSE);
+    gtk_window_set_default_size(GTK_WINDOW(window),width,height);
+    gtk_container_add(GTK_CONTAINER(window),kw_attach(platform));gtk_widget_show_all(window);
+#else
     g_signal_connect(platform,"buffer-rendered",G_CALLBACK(frame),NULL);
+#endif
 #endif
     g_object_unref(settings);loop=g_main_loop_new(NULL,FALSE);
     g_signal_connect(view,"load-changed",G_CALLBACK(changed),NULL);
@@ -178,6 +195,9 @@ int main(int argc,char **argv){
 #ifdef PROBE_GTK
     gtk_widget_destroy(window);
 #else
+#ifdef PROBE_WPE_X11
+    gtk_widget_destroy(window);
+#endif
     g_object_unref(view);g_object_unref(session);
 #endif
     g_object_unref(context);g_main_loop_unref(loop);return result;

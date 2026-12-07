@@ -21,3 +21,10 @@ $(OUT)/probe-wpe: experiments/engine-probe.c
 $(OUT)/probe-wpe-legacy: experiments/engine-probe.c
 	mkdir -p $(OUT)
 	$(CC) $(FLAGS) $(CFLAGS) -DPROBE_LEGACY $(shell $(PKG_CONFIG) --cflags $(LEGACY)) $< -o $@ $(LINK) $(shell $(PKG_CONFIG) --libs $(LEGACY))
+
+.PHONY: wpe-x11
+wpe-x11: $(OUT)/probe-wpe-x11
+$(OUT)/probe-wpe-x11: experiments/engine-probe.c experiments/wpe-x11.inc
+	mkdir -p $(OUT)
+	$(PKG_CONFIG) --atleast-version=2.54 wpe-webkit-2.0
+	$(CC) $(FLAGS) $(CFLAGS) -DPROBE_WPE_X11 $(shell $(PKG_CONFIG) --cflags $(WPE) gtk+-3.0) $< -o $@ $(LINK) $(shell $(PKG_CONFIG) --libs $(WPE) gtk+-3.0)
