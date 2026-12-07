@@ -7,13 +7,14 @@ arch=$(dpkg --print-architecture)
 profile=generic
 if [ "$#" -ge 2 ]; then profile=$2; fi
 case "$profile" in
-    generic) version=0.1.0; tune= ;;
-    cortex-a8) test "$arch" = armhf; version=0.1.0+pb1; tune='-mcpu=cortex-a8 -mfpu=neon -mfloat-abi=hard -mthumb -flto -DKAARNE_DEFAULT_EINK=1' ;;
+    generic) version=0.1.0 ;;
+    cortex-a8) test "$arch" = armhf; version=0.1.0+pb1 ;;
     *) echo "Unknown profile: $profile" >&2; exit 2 ;;
 esac
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+cp -a "$src/Makefile" "$src/src" "$src/data" "$work/"
 cd "$work"
 mkdir -p debian pkg/DEBIAN pkg/usr/bin pkg/usr/share/applications \
     pkg/usr/share/icons/hicolor/scalable/apps pkg/usr/share/doc/kaarne-web
@@ -27,12 +28,8 @@ Package: kaarne-web
 Architecture: $arch
 Description: E Ink WebKit browser
 CONTROL
-cc $tune -std=c11 -Os -g0 -Wall -Wextra -Werror -Wno-deprecated-declarations \
-    -fPIE -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
-    $(pkg-config --cflags gtk+-3.0 webkit2gtk-4.1) \
-    "$src/src/main.c" -o pkg/usr/bin/kaarne-web \
-    -pie -Wl,-z,relro,-z,now $(pkg-config --libs gtk+-3.0 webkit2gtk-4.1)
-pkg/usr/bin/kaarne-web --self-test
+make PROFILE="$profile" test
+make PROFILE="$profile" PREFIX=/usr DESTDIR="$work/pkg" install
 strip --strip-unneeded pkg/usr/bin/kaarne-web
 deps=$(dpkg-shlibdeps -O -e pkg/usr/bin/kaarne-web | sed -n 's/^shlibs:Depends=//p')
 test -n "$deps"
@@ -48,10 +45,14 @@ Suggests: gstreamer1.0-libav
 Description: Lightweight native Linux web browser
  Native GTK3 shell using WebKitGTK with optional E Ink mode.
 CONTROL
-install -m644 "$src/data/kaarne-web.desktop" pkg/usr/share/applications/
-install -m644 "$src/data/kaarne-web.svg" pkg/usr/share/icons/hicolor/scalable/apps/
 install -m644 "$src/LICENSE" pkg/usr/share/doc/kaarne-web/copyright
 install -m644 "$src/README.md" pkg/usr/share/doc/kaarne-web/README
 (cd pkg && find usr -type f -print0 | sort -z | xargs -0 md5sum >DEBIAN/md5sums)
 dpkg-deb --root-owner-group --build pkg "$out/kaarne-web_${version}_${arch}.deb"
 dpkg-deb -f "$out/kaarne-web_${version}_${arch}.deb" Architecture Depends
+{
+    printf 'Architecture: %s\nProfile: %s\n' "$arch" "$profile"
+    cc --version | head -n1
+    pkg-config --modversion webkit2gtk-4.1
+    readelf -h -A pkg/usr/bin/kaarne-web
+} >"$out/BUILDINFO"

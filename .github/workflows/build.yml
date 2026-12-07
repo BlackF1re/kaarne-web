@@ -1,6 +1,7 @@
 name: Build
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -45,7 +46,7 @@ jobs:
               desktop-file-validate /src/data/kaarne-web.desktop
               sh /src/packaging/build-deb.sh /out "$PROFILE"
               cd /out
-              sha256sum *.deb > SHA256SUMS
+              sha256sum *.deb BUILDINFO > SHA256SUMS
             '
       - uses: actions/upload-artifact@v4
         with:

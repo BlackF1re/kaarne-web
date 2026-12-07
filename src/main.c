@@ -230,7 +230,11 @@ static gboolean restore(Tab *t) {
 }
 static void switched(GtkNotebook *n,GtkWidget *p,guint i,gpointer data) {
     (void)n;(void)i;(void)data;Tab *t=g_object_get_data(G_OBJECT(p),"tab");
-    if(t){refresh(t,TRUE);msg(t->view?"":"Tab unloaded. Tap Reload to restore.");}
+    if(t){
+        refresh(t,TRUE);
+        msg(!t->view?"Tab unloaded. Tap Reload to restore.":
+            t->uri && g_str_has_prefix(t->uri,"http://")?"HTTP: not encrypted":"");
+    }
 }
 static Tab *new_tab(const char *uri,WebKitWebView *related) {
     if(count()>=MAX_TABS){msg("Tab limit reached.");return NULL;}
@@ -403,6 +407,7 @@ static gboolean key_pressed(GtkWidget *w,GdkEventKey *e,gpointer p){
         case GDK_KEY_l:gtk_widget_grab_focus(address);gtk_editable_select_region(GTK_EDITABLE(address),0,-1);return TRUE;
         case GDK_KEY_t:cmd="new";break;
         case GDK_KEY_w:cmd="close";break;
+        case GDK_KEY_q:gtk_window_close(GTK_WINDOW(win));return TRUE;
         case GDK_KEY_r:cmd="reload";break;
         case GDK_KEY_f:cmd="find";break;
         case GDK_KEY_d:cmd="bookmark";break;
