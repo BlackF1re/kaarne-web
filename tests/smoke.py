@@ -81,16 +81,7 @@ def main():
             thread.start()
             url = f'http://127.0.0.1:{server.server_port}'
             try:
-                run(browser,None,'^New tab
-                run(browser,url+'/repeat','KW_PROFILE_OK',env)
-            finally:
-                server.shutdown()
-                thread.join()
-    print('HTML, JavaScript, WebAssembly, cookies and localStorage: PASS')
-
-if __name__ == '__main__':
-    main()
-,env)
+                run(browser,None,'^New tab$',env)
                 run(browser,url+'/first','KW_RENDER_OK',env)
                 run(browser,url+'/repeat','KW_PROFILE_OK',env)
             finally:

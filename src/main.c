@@ -467,8 +467,9 @@ static void command(GtkWidget *w,gpointer data) {
         if(confirm("Unload background tabs? Unsaved forms and live page state may be lost."))
             for(int i=0;i<count();i++)if(can_unload(tab_at(i)))unload(tab_at(i));
     }else if(!strcmp(cmd,"reload")){
-        if(t && !t->view && (t->session || web_uri(t->uri)))restore(t);
-        else if(t && webkit_web_view_is_loading(t->view))webkit_web_view_stop_loading(t->view);
+        if(t && !t->view){
+            if(t->session || web_uri(t->uri))restore(t);
+        }else if(t && webkit_web_view_is_loading(t->view))webkit_web_view_stop_loading(t->view);
         else if(t)webkit_web_view_reload(t->view);
     }else if(t && t->view){
         if(!strcmp(cmd,"zoom-reset")){
