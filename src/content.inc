@@ -115,3 +115,13 @@ static void mixed_content(WebKitWebView *v,WebKitInsecureContentEvent event,Tab 
     (void)v;(void)event;t->mixed_content=TRUE;
     if(t==active())update_security(t);
 }
+
+static void forget_site(void){
+    Tab *t=active();if(!t || t->private_tab)return;
+    char *key=site_key(t->uri);if(!key)return;
+    g_key_file_remove_group(records,key,NULL);save_records();
+    t->content_override=FALSE;g_clear_pointer(&t->site,g_free);
+    apply_site(t,t->uri);schedule_session();
+    msg("Saved website preferences removed; reload to apply.");
+    g_free(key);
+}

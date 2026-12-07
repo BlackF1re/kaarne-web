@@ -96,6 +96,11 @@ static __typeof__(&webkit_download_get_destination) kw_webkit_download_get_desti
 static __typeof__(&webkit_download_get_estimated_progress) kw_webkit_download_get_estimated_progress;
 static __typeof__(&webkit_web_view_evaluate_javascript_finish) kw_webkit_web_view_evaluate_javascript_finish;
 static __typeof__(&jsc_value_to_string) kw_jsc_value_to_string;
+static __typeof__(&webkit_web_view_set_camera_capture_state) kw_webkit_web_view_set_camera_capture_state;
+static __typeof__(&webkit_web_view_set_microphone_capture_state) kw_webkit_web_view_set_microphone_capture_state;
+static __typeof__(&webkit_web_view_set_display_capture_state) kw_webkit_web_view_set_display_capture_state;
+static __typeof__(&webkit_web_view_call_async_javascript_function) kw_webkit_web_view_call_async_javascript_function;
+static __typeof__(&webkit_web_view_call_async_javascript_function_finish) kw_webkit_web_view_call_async_javascript_function_finish;
 static gboolean engine_load(void){
     static void *handle;
     if(handle)return TRUE;
@@ -293,6 +298,16 @@ static gboolean engine_load(void){
     if(!kw_webkit_web_view_evaluate_javascript_finish){g_printerr("Missing WebKitGTK API: webkit_web_view_evaluate_javascript_finish\n");goto fail;}
     kw_jsc_value_to_string=(__typeof__(kw_jsc_value_to_string))dlsym(handle,"jsc_value_to_string");
     if(!kw_jsc_value_to_string){g_printerr("Missing WebKitGTK API: jsc_value_to_string\n");goto fail;}
+    kw_webkit_web_view_set_camera_capture_state=(__typeof__(kw_webkit_web_view_set_camera_capture_state))dlsym(handle,"webkit_web_view_set_camera_capture_state");
+    if(!kw_webkit_web_view_set_camera_capture_state){g_printerr("Missing WebKitGTK API: webkit_web_view_set_camera_capture_state\n");goto fail;}
+    kw_webkit_web_view_set_microphone_capture_state=(__typeof__(kw_webkit_web_view_set_microphone_capture_state))dlsym(handle,"webkit_web_view_set_microphone_capture_state");
+    if(!kw_webkit_web_view_set_microphone_capture_state){g_printerr("Missing WebKitGTK API: webkit_web_view_set_microphone_capture_state\n");goto fail;}
+    kw_webkit_web_view_set_display_capture_state=(__typeof__(kw_webkit_web_view_set_display_capture_state))dlsym(handle,"webkit_web_view_set_display_capture_state");
+    if(!kw_webkit_web_view_set_display_capture_state){g_printerr("Missing WebKitGTK API: webkit_web_view_set_display_capture_state\n");goto fail;}
+    kw_webkit_web_view_call_async_javascript_function=(__typeof__(kw_webkit_web_view_call_async_javascript_function))dlsym(handle,"webkit_web_view_call_async_javascript_function");
+    if(!kw_webkit_web_view_call_async_javascript_function){g_printerr("Missing WebKitGTK API: webkit_web_view_call_async_javascript_function\n");goto fail;}
+    kw_webkit_web_view_call_async_javascript_function_finish=(__typeof__(kw_webkit_web_view_call_async_javascript_function_finish))dlsym(handle,"webkit_web_view_call_async_javascript_function_finish");
+    if(!kw_webkit_web_view_call_async_javascript_function_finish){g_printerr("Missing WebKitGTK API: webkit_web_view_call_async_javascript_function_finish\n");goto fail;}
     return TRUE;
 fail:
     dlclose(handle);handle=NULL;return FALSE;
@@ -415,3 +430,13 @@ fail:
 #define webkit_web_view_evaluate_javascript_finish kw_webkit_web_view_evaluate_javascript_finish
 
 #define jsc_value_to_string kw_jsc_value_to_string
+
+#define webkit_web_view_set_camera_capture_state kw_webkit_web_view_set_camera_capture_state
+
+#define webkit_web_view_set_microphone_capture_state kw_webkit_web_view_set_microphone_capture_state
+
+#define webkit_web_view_set_display_capture_state kw_webkit_web_view_set_display_capture_state
+
+#define webkit_web_view_call_async_javascript_function kw_webkit_web_view_call_async_javascript_function
+
+#define webkit_web_view_call_async_javascript_function_finish kw_webkit_web_view_call_async_javascript_function_finish

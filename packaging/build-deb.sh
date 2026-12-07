@@ -41,7 +41,7 @@ Maintainer: Kaarne Web contributors
 Section: web
 Priority: optional
 Depends: $deps, libwebkit2gtk-4.1-0 (>= 2.52), ca-certificates, bubblewrap, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good
-Suggests: gstreamer1.0-libav
+Suggests: gstreamer1.0-libav, gnome-keyring
 Description: Lightweight native Linux web browser
  Native GTK3 shell using WebKitGTK with optional E Ink mode.
 CONTROL

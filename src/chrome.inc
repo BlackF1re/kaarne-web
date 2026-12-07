@@ -145,6 +145,7 @@ static void show_menu(void){
     panel_row(body,"settings","Connection and permissions","site-info");divider(body);
     panel_row(body,"settings","Save page","save-page");divider(body);
     panel_row(body,"bookmark","Read as text","reader");divider(body);
+    panel_row(body,"settings","Saved login","passwords");divider(body);
     panel_row(body,"settings","Fullscreen","fullscreen");divider(body);
     panel_row(body,"settings","Settings","settings");
     gtk_widget_show_all(menu_popover);gtk_popover_popup(GTK_POPOVER(menu_popover));
@@ -306,6 +307,7 @@ static void show_content(gboolean defaults){
     gtk_dialog_add_button(GTK_DIALOG(d),"Full",1);gtk_dialog_add_button(GTK_DIALOG(d),"Text only",2);
     gtk_dialog_add_button(GTK_DIALOG(d),"Light",3);
     gtk_dialog_add_button(GTK_DIALOG(d),"Default",4);
+    if(!defaults && !t->private_tab)gtk_dialog_add_button(GTK_DIALOG(d),"Forget site",5);
     gtk_widget_show_all(d);
     int response;
     while((response=gtk_dialog_run(GTK_DIALOG(d)))>=1 && response<=4){
@@ -330,6 +332,7 @@ static void show_content(gboolean defaults){
         }
     }
     gtk_widget_destroy(d);if(page)g_object_unref(page);
+    if(response==5)forget_site();
 }
 static void entry_go(GtkEntry *e,GtkEntryIconPosition pos,GdkEvent *event,gpointer p){
     (void)event;(void)p;if(pos==GTK_ENTRY_ICON_SECONDARY)entered(e,NULL);else show_site_info();

@@ -104,7 +104,17 @@ static void show_memory(void){
     GtkWidget *d=gtk_dialog_new_with_buttons("Memory and session",GTK_WINDOW(win),GTK_DIALOG_MODAL,"Close",GTK_RESPONSE_CLOSE,NULL);
     GtkWidget *box=gtk_dialog_get_content_area(GTK_DIALOG(d));gtk_container_set_border_width(GTK_CONTAINER(box),24);
     guint64 avail=available_kib();
-    char *info=g_strdup_printf("Available system RAM: %" G_GUINT64_FORMAT " MiB\nLoaded tabs: %d / %d",avail/1024,live(),max_live);
+    char *mem=NULL,*psi=NULL;guint64 swap_total=0,swap_free=0;
+    if(g_file_get_contents("/proc/meminfo",&mem,NULL,NULL)){
+        char *line=strstr(mem,"SwapTotal:");if(line)swap_total=g_ascii_strtoull(line+10,NULL,10);
+        line=strstr(mem,"SwapFree:");if(line)swap_free=g_ascii_strtoull(line+9,NULL,10);g_free(mem);
+    }
+    double stall=-1;
+    if(g_file_get_contents("/proc/pressure/memory",&psi,NULL,NULL)){
+        char *line=strstr(psi,"some avg10=");if(line)stall=g_ascii_strtod(line+11,NULL);g_free(psi);
+    }
+    char *pressure=stall>=0?g_strdup_printf("%.2f%%",stall):g_strdup("unavailable");
+    char *info=g_strdup_printf("Available RAM: %" G_GUINT64_FORMAT " MiB\nSwap used: %" G_GUINT64_FORMAT " MiB\nMemory stall (10 s): %s\nLoaded tabs: %d / %d",avail/1024,(swap_total>=swap_free?swap_total-swap_free:0)/1024,pressure,live(),max_live);g_free(pressure);
     GtkWidget *label=gtk_label_new(info);g_free(info);gtk_box_pack_start(GTK_BOX(box),label,FALSE,FALSE,8);
     GtkWidget *a=gtk_check_button_new_with_label("Automatically unload background tabs");
     GtkWidget *s=gtk_check_button_new_with_label("Restore tabs after restart");
@@ -141,10 +151,24 @@ static void show_site_info(void){
     int response=gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);if(response==1)show_permissions();
 }
 static void show_permissions(void){
+    Tab *t=active();if(!t || !t->view)return;
+    GtkWidget *page=g_object_ref(t->page);char *key=site_key(t->uri);
+    gboolean blocked=key && g_key_file_get_boolean(records,key,"DenyPermissions",NULL);
     GtkWidget *d=gtk_message_dialog_new(GTK_WINDOW(win),GTK_DIALOG_MODAL,GTK_MESSAGE_INFO,GTK_BUTTONS_CLOSE,
         "Website permissions");
-    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d),"Camera, microphone, location and notifications require approval. Unknown requests are denied. No permanent grants are stored.");
-    gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d),"%s",blocked?"New sensitive requests are blocked for this site.":"Sensitive requests require approval; no permanent grants are stored.");
+    gtk_dialog_add_button(GTK_DIALOG(d),"Stop capture",1);
+    if(key && !t->private_tab)gtk_dialog_add_button(GTK_DIALOG(d),blocked?"Ask again":"Block site",2);
+    int response=gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);
+    int index=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);
+    if(response==1 && index>=0 && tab_at(index)->view){
+        WebKitWebView *view=tab_at(index)->view;
+        webkit_web_view_set_camera_capture_state(view,WEBKIT_MEDIA_CAPTURE_STATE_NONE);
+        webkit_web_view_set_microphone_capture_state(view,WEBKIT_MEDIA_CAPTURE_STATE_NONE);
+        webkit_web_view_set_display_capture_state(view,WEBKIT_MEDIA_CAPTURE_STATE_NONE);
+    }
+    if(response==2 && key){g_key_file_set_boolean(records,key,"DenyPermissions",!blocked);save_records();}
+    g_free(key);g_object_unref(page);
 }
 static gboolean permission(WebKitWebView *v,WebKitPermissionRequest *request,Tab *t){
     (void)v;
@@ -152,7 +176,9 @@ static gboolean permission(WebKitWebView *v,WebKitPermissionRequest *request,Tab
     if(WEBKIT_IS_GEOLOCATION_PERMISSION_REQUEST(request))kind="location";
     else if(WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(request))kind="camera or microphone";
     else if(WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(request))kind="notifications";
-    if(!kind || t!=active() || t->mixed_content || !t->uri || !g_str_has_prefix(t->uri,"https://")){webkit_permission_request_deny(request);return TRUE;}
+    char *key=site_key(t->uri);
+    gboolean blocked=key && g_key_file_get_boolean(records,key,"DenyPermissions",NULL);g_free(key);
+    if(blocked || !kind || t!=active() || t->mixed_content || !t->uri || !g_str_has_prefix(t->uri,"https://")){webkit_permission_request_deny(request);return TRUE;}
     /* The public signal does not expose a trustworthy requesting frame origin
        for every type. Do not label an embedded origin as the top-level site. */
     char *s=g_strdup_printf("Allow this page or an embedded frame to access %s for this request?\n%s",kind,t->uri?t->uri:"");

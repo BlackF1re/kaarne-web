@@ -28,6 +28,9 @@ static guint search_engine;
 static const char *search_prefixes[]={"https://duckduckgo.com/?q=","https://www.google.com/search?q=","https://www.bing.com/search?q=","https://search.brave.com/search?q="};
 static GPtrArray *download_items;
 static void show_reader(void);
+static void show_passwords(void);
+static void forget_site(void);
+static char *site_key(const char *uri);
 static void edit_search(void);
 typedef struct {
     GtkWidget *page, *label, *placeholder;
@@ -545,6 +548,8 @@ static void command(GtkWidget *w,gpointer data) {
     else if(!strcmp(cmd,"clear-data"))clear_data();
     else if(!strcmp(cmd,"save-page"))save_page();
     else if(!strcmp(cmd,"reader"))show_reader();
+    else if(!strcmp(cmd,"passwords"))show_passwords();
+    else if(!strcmp(cmd,"forget-site"))forget_site();
     else if(!strcmp(cmd,"search-edit"))edit_search();
     else if(!strcmp(cmd,"downloads"))show_downloads();
     else if(!strcmp(cmd,"reopen"))reopen_closed();
@@ -684,6 +689,7 @@ static gboolean key_pressed(GtkWidget *w,GdkEventKey *e,gpointer p){
 }
 #include "features.inc"
 #include "content.inc"
+#include "credentials.inc"
 #include "chrome.inc"
 static void startup(GApplication *a,gpointer p){
     (void)a;(void)p;

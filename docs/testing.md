@@ -34,3 +34,25 @@ python3 tests/memory.py PID --seconds 10 --label 'one page'
 ```
 
 Use the browser PID (not a terminal or launcher). Repeat with native start page, one site, two sites, after unloading one, and after restoring it. The script samples the process tree and reports PSS, SwapPss, private dirty memory and system MemAvailable; incomplete samples are marked. Peak is the maximum sampled value, not an allocator high-water mark. The Ubuntu amd64 runtime CI smoke test records native start and local-page PSS. It is not representative of Cortex-A8, the physical E Ink display, or arbitrary websites. The sandbox remains enabled; a runner namespace failure is a test failure, not a reason to turn it off.
+
+
+## Runtime results — build 12, commit e4f9843
+
+Ubuntu 24.04 amd64, WebKitGTK 2.52.6, Xvfb 758 × 1024, local HTML fixture, sandbox enabled. PSS in MiB (KiB / 1024), final sample of five:
+
+| Scenario | 24-bit | 16-bit |
+| --- | ---: | ---: |
+| Native start | 50.2 | — |
+| Desktop page | 310.7 | — |
+| E Ink page | 220.5 | 215.9 |
+| E Ink Light | 218.9 | 220.5 |
+| E Ink Text only | 206.7 | 204.8 |
+| Lazy restored session | 53.2 | — |
+
+All three runtime jobs passed. They assert JS/Wasm, mobile UA, cookie and localStorage persistence, lazy session reload, and blocked font/image requests. They do not measure physical reader performance, peak during initial load, energy, arbitrary sites or touch gestures. [Run 12](https://github.com/BlackF1re/kaarne-web/actions/runs/47922503553). Do not extrapolate amd64 PSS to the reader; memory measured on the 256 MiB armhf target is a release gate.
+
+## Remaining qualification and engine work
+
+The engine is loaded with dlopen only for a live web view or an explicit engine operation. Native start and lazy restored sessions are tested for absence of mapped WebKit/JSC libraries. An idle WebKit context can be released; the loaded engine library remains resident. Session history serialization is bounded to 2 MiB total (256 KiB per tab); metadata may be restored without engine state when over budget. Private tabs omit normal history/session writes; explicit file saves/bookmarks still persist. Automatic unloading is opt-in, does not promise DOM/form/media state, and uses available system memory with LRU eligibility; PSI and swap are diagnostic, not process-specific limits.
+
+Known-domain filtering is a small built-in list, not a maintained full ad-block database. Site options are per exact scheme/host/port and applied before explicit navigations and on load events; not a security policy for redirects. Service worker controls, a reliable animated-image pause, general resource prefetch suppression and engine frame-rate throttling are not implemented; DNS prefetch setting was removed because it is a no-op in current WebKit. Do not monkey-patch requestAnimationFrame or suspend the entire process to fake tab freezing. Pinch zoom is handled by the engine, with magnification state where available. GTK 3 software rendering and WebRTC capability depend on WebKit version/build. Saved logins are experimental explicit system Secret Service operations, verified HTTPS and same-origin unambiguous forms only; no plaintext fallback, no automatic password capture or submission, no use in private tabs. A keyring service and separate security/UX testing are required. Downloads list is session-local, not a persistent/resumable manager. The text reader is bounded DOM text extraction, not full article reconstruction. No custom WebKit build or physical E Ink qualification has been completed.
