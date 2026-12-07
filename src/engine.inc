@@ -101,6 +101,12 @@ static __typeof__(&webkit_web_view_set_microphone_capture_state) kw_webkit_web_v
 static __typeof__(&webkit_web_view_set_display_capture_state) kw_webkit_web_view_set_display_capture_state;
 static __typeof__(&webkit_web_view_call_async_javascript_function) kw_webkit_web_view_call_async_javascript_function;
 static __typeof__(&webkit_web_view_call_async_javascript_function_finish) kw_webkit_web_view_call_async_javascript_function_finish;
+static __typeof__(&webkit_settings_get_all_features) kw_webkit_settings_get_all_features;
+static __typeof__(&webkit_feature_list_get_length) kw_webkit_feature_list_get_length;
+static __typeof__(&webkit_feature_list_get) kw_webkit_feature_list_get;
+static __typeof__(&webkit_feature_get_identifier) kw_webkit_feature_get_identifier;
+static __typeof__(&webkit_settings_set_feature_enabled) kw_webkit_settings_set_feature_enabled;
+static __typeof__(&webkit_feature_list_unref) kw_webkit_feature_list_unref;
 static gboolean engine_load(void){
     static void *handle;
     if(handle)return TRUE;
@@ -308,6 +314,18 @@ static gboolean engine_load(void){
     if(!kw_webkit_web_view_call_async_javascript_function){g_printerr("Missing WebKitGTK API: webkit_web_view_call_async_javascript_function\n");goto fail;}
     kw_webkit_web_view_call_async_javascript_function_finish=(__typeof__(kw_webkit_web_view_call_async_javascript_function_finish))dlsym(handle,"webkit_web_view_call_async_javascript_function_finish");
     if(!kw_webkit_web_view_call_async_javascript_function_finish){g_printerr("Missing WebKitGTK API: webkit_web_view_call_async_javascript_function_finish\n");goto fail;}
+    kw_webkit_settings_get_all_features=(__typeof__(kw_webkit_settings_get_all_features))dlsym(handle,"webkit_settings_get_all_features");
+    if(!kw_webkit_settings_get_all_features){g_printerr("Missing WebKitGTK API: webkit_settings_get_all_features\n");goto fail;}
+    kw_webkit_feature_list_get_length=(__typeof__(kw_webkit_feature_list_get_length))dlsym(handle,"webkit_feature_list_get_length");
+    if(!kw_webkit_feature_list_get_length){g_printerr("Missing WebKitGTK API: webkit_feature_list_get_length\n");goto fail;}
+    kw_webkit_feature_list_get=(__typeof__(kw_webkit_feature_list_get))dlsym(handle,"webkit_feature_list_get");
+    if(!kw_webkit_feature_list_get){g_printerr("Missing WebKitGTK API: webkit_feature_list_get\n");goto fail;}
+    kw_webkit_feature_get_identifier=(__typeof__(kw_webkit_feature_get_identifier))dlsym(handle,"webkit_feature_get_identifier");
+    if(!kw_webkit_feature_get_identifier){g_printerr("Missing WebKitGTK API: webkit_feature_get_identifier\n");goto fail;}
+    kw_webkit_settings_set_feature_enabled=(__typeof__(kw_webkit_settings_set_feature_enabled))dlsym(handle,"webkit_settings_set_feature_enabled");
+    if(!kw_webkit_settings_set_feature_enabled){g_printerr("Missing WebKitGTK API: webkit_settings_set_feature_enabled\n");goto fail;}
+    kw_webkit_feature_list_unref=(__typeof__(kw_webkit_feature_list_unref))dlsym(handle,"webkit_feature_list_unref");
+    if(!kw_webkit_feature_list_unref){g_printerr("Missing WebKitGTK API: webkit_feature_list_unref\n");goto fail;}
     return TRUE;
 fail:
     dlclose(handle);handle=NULL;return FALSE;
@@ -440,3 +458,15 @@ fail:
 #define webkit_web_view_call_async_javascript_function kw_webkit_web_view_call_async_javascript_function
 
 #define webkit_web_view_call_async_javascript_function_finish kw_webkit_web_view_call_async_javascript_function_finish
+
+#define webkit_settings_get_all_features kw_webkit_settings_get_all_features
+
+#define webkit_feature_list_get_length kw_webkit_feature_list_get_length
+
+#define webkit_feature_list_get kw_webkit_feature_list_get
+
+#define webkit_feature_get_identifier kw_webkit_feature_get_identifier
+
+#define webkit_settings_set_feature_enabled kw_webkit_settings_set_feature_enabled
+
+#define webkit_feature_list_unref kw_webkit_feature_list_unref

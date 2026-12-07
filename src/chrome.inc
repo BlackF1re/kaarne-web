@@ -286,7 +286,7 @@ static void show_content(gboolean defaults){
     gtk_box_pack_start(GTK_BOX(outer),sc,TRUE,TRUE,0);
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
     gtk_container_set_border_width(GTK_CONTAINER(box),24);gtk_container_add(GTK_CONTAINER(sc),box);
-    static const char *names[]={"Mobile website","JavaScript","Images","Audio and video","WebGL","Web Audio","WebRTC","Autoplay","Downloaded fonts","Third-party scripts","Third-party frames","Allow known ad / tracker domains"};
+    static const char *names[]={"Mobile website","JavaScript","Images","Audio and video","WebGL","Web Audio","WebRTC","Autoplay","Downloaded fonts","Third-party scripts","Third-party frames","Allow known ad / tracker domains","Service workers (if supported)","Speculative prefetch (if supported)"};
     GtkWidget *checks[G_N_ELEMENTS(names)];
     for(guint i=0;i<G_N_ELEMENTS(names);i++){
         checks[i]=gtk_check_button_new_with_label(names[i]);
@@ -317,7 +317,7 @@ static void show_content(gboolean defaults){
     if(response==GTK_RESPONSE_ACCEPT){
         guint next=0;
         for(guint i=0;i<G_N_ELEMENTS(names);i++)if(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(checks[i])))next|=1u<<i;
-        if(defaults){default_content=next;g_key_file_set_integer(records,"Settings","Content",(int)next);g_key_file_set_integer(records,"Settings","ContentVersion",2);save_records();}
+        if(defaults){default_content=next;g_key_file_set_integer(records,"Settings","Content",(int)next);g_key_file_set_integer(records,"Settings","ContentVersion",3);save_records();}
         else{
             int index=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);
             if(index>=0){

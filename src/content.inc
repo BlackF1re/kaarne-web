@@ -83,6 +83,7 @@ static void apply_site(Tab *t,const char *uri){
         guint next=default_content;
         if(!t->private_tab && g_key_file_has_key(records,key,"Content",NULL))
             next=(guint)g_key_file_get_integer(records,key,"Content",NULL)&(FULL_CONTENT|MOBILE);
+        if(!t->private_tab && g_key_file_has_key(records,key,"Content",NULL) && g_key_file_get_integer(records,key,"ContentVersion",NULL)<3 && (next&JAVASCRIPT))next|=SERVICE_WORKERS;
         if(t->content!=next){t->content=next;apply_content(t);}
         if(!t->private_tab && t->view && g_key_file_has_key(records,key,"Zoom",NULL)){
             double z=g_key_file_get_double(records,key,"Zoom",NULL);
@@ -95,6 +96,7 @@ static void remember_site(Tab *t){
     if(t->private_tab)return;
     char *key=site_key(t->uri);if(!key)return;
     g_key_file_set_integer(records,key,"Content",(int)t->content);
+    g_key_file_set_integer(records,key,"ContentVersion",3);
     g_key_file_set_double(records,key,"Zoom",t->view?webkit_web_view_get_zoom_level(t->view):t->zoom);
     save_records();g_free(t->site);t->site=key;
 }

@@ -18,10 +18,11 @@ static gboolean low_memory,eink;
 typedef enum {
     MOBILE=1<<0, JAVASCRIPT=1<<1, IMAGES=1<<2, MEDIA=1<<3,
     WEBGL=1<<4, WEBAUDIO=1<<5, WEBRTC=1<<6, AUTOPLAY=1<<7,
-    FONTS=1<<8, THIRD_SCRIPTS=1<<9, THIRD_FRAMES=1<<10, TRACKERS=1<<11
+    FONTS=1<<8, THIRD_SCRIPTS=1<<9, THIRD_FRAMES=1<<10, TRACKERS=1<<11,
+    SERVICE_WORKERS=1<<12, SPECULATION_PREFETCH=1<<13
 } Content;
-#define FULL_CONTENT (JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|AUTOPLAY|FONTS|THIRD_SCRIPTS|THIRD_FRAMES|TRACKERS)
-#define DEFAULT_CONTENT (MOBILE|JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|FONTS|THIRD_SCRIPTS|THIRD_FRAMES)
+#define FULL_CONTENT (JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|AUTOPLAY|FONTS|THIRD_SCRIPTS|THIRD_FRAMES|TRACKERS|SERVICE_WORKERS|SPECULATION_PREFETCH)
+#define DEFAULT_CONTENT (MOBILE|JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|FONTS|THIRD_SCRIPTS|THIRD_FRAMES|SERVICE_WORKERS)
 static guint default_content=DEFAULT_CONTENT;
 static char *home_uri;
 static guint search_engine;
@@ -242,6 +243,19 @@ static GtkWidget *popup(WebKitWebView *v,WebKitNavigationAction *a,Tab *t) {
     return p?GTK_WIDGET(p->view):NULL;
 }
 static void close_requested(WebKitWebView *v,Tab *t) {(void)v;close_tab(t);}
+/* Only change named resource features exposed by this engine build. */
+static void apply_resource_features(WebKitSettings *settings,guint content){
+    WebKitFeatureList *list=webkit_settings_get_all_features();
+    for(gsize i=0;i<webkit_feature_list_get_length(list);i++){
+        WebKitFeature *feature=webkit_feature_list_get(list,i);
+        const char *id=webkit_feature_get_identifier(feature);
+        if(!g_strcmp0(id,"ServiceWorkers") || !g_strcmp0(id,"ServiceWorkersEnabled"))
+            webkit_settings_set_feature_enabled(settings,feature,!!(content&SERVICE_WORKERS));
+        else if(!g_strcmp0(id,"SpeculationRulesPrefetch") || !g_strcmp0(id,"SpeculationRulesPrefetchEnabled"))
+            webkit_settings_set_feature_enabled(settings,feature,!!(content&SPECULATION_PREFETCH));
+    }
+    webkit_feature_list_unref(list);
+}
 static void apply_content(Tab *t) {
     if(!t->view)return;
     WebKitSettings *s=webkit_web_view_get_settings(t->view);
@@ -263,6 +277,7 @@ static void apply_content(Tab *t) {
     webkit_settings_set_enable_webaudio(s,!!(t->content & WEBAUDIO));
     webkit_settings_set_enable_webrtc(s,!!(t->content & WEBRTC));
     webkit_settings_set_media_playback_requires_user_gesture(s,!(t->content & AUTOPLAY));
+    apply_resource_features(s,t->content);
     filters_apply(t);
 }
 static void apply_profile(Tab *t) {
@@ -717,6 +732,7 @@ static void startup(GApplication *a,gpointer p){
     if(g_key_file_has_key(records,"Settings","Content",NULL)){
         default_content=(guint)g_key_file_get_integer(records,"Settings","Content",NULL)&(FULL_CONTENT|MOBILE);
         if(!g_key_file_has_key(records,"Settings","ContentVersion",NULL))default_content|=FONTS|THIRD_SCRIPTS|THIRD_FRAMES;
+        if(g_key_file_get_integer(records,"Settings","ContentVersion",NULL)<3 && (default_content&JAVASCRIPT))default_content|=SERVICE_WORKERS;
     }
     auto_unload=g_key_file_get_boolean(records,"Settings","AutoUnload",NULL);
     if(g_key_file_has_key(records,"Settings","RestoreSession",NULL))restore_sessions=g_key_file_get_boolean(records,"Settings","RestoreSession",NULL);

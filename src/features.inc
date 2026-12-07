@@ -34,7 +34,7 @@ static void save_session(void){
         }
         g_free(group);
     }
-    g_key_file_set_integer(file,"Session","ContentVersion",2);
+    g_key_file_set_integer(file,"Session","ContentVersion",3);
     g_key_file_set_integer(file,"Session","Count",n);g_key_file_set_integer(file,"Session","Active",selected);
     gsize len=0;char *data=g_key_file_to_data(file,&len,NULL);
     GError *error=NULL;
@@ -65,6 +65,7 @@ static void restore_session(void){
                 g_free(t->title);t->title=g_key_file_get_string(file,group,"Title",NULL);
                 t->content=(guint)g_key_file_get_integer(file,group,"Content",NULL)&(FULL_CONTENT|MOBILE);
                 if(!g_key_file_has_key(file,"Session","ContentVersion",NULL))t->content|=FONTS|THIRD_SCRIPTS|THIRD_FRAMES;
+                if(g_key_file_get_integer(file,"Session","ContentVersion",NULL)<3 && (t->content&JAVASCRIPT))t->content|=SERVICE_WORKERS;
                 t->pinned=g_key_file_get_boolean(file,group,"Pinned",NULL);
                 t->content_override=g_key_file_get_boolean(file,group,"Override",NULL);
                 double z=g_key_file_get_double(file,group,"Zoom",NULL);if(z>=0.5 && z<=2.5)t->zoom=z;
