@@ -73,11 +73,16 @@ jobs:
               install -d -m700 -o tester -g tester /tmp/xdg-runtime
               chown tester:tester /results
               PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m py_compile /src/tests/engine_bench.py /src/tests/memory.py
-              sh -n /src/experiments/memory-snapshot.sh /src/experiments/build-wpe.sh
+              sh -n /src/experiments/memory-snapshot.sh
+              sh -n /src/experiments/build-wpe.sh
               runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --ro-bind / / --proc /proc /bin/true
               runuser -u tester -- sh -c "sh /src/experiments/memory-snapshot.sh \$\$ 1 1" > /results/sampler-check.tsv
               runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime WPE_PLATFORM=headless dbus-run-session -- xvfb-run -a -s "-screen 0 758x944x24" python3 /src/tests/engine_bench.py /tmp/probes/probe-gtk $(for b in $bin; do printf "/tmp/probes/%s " "$b"; done) > /results/measurements.jsonl
             '
+      - name: Print measurements and failures
+        if: always()
+        run: |
+          if [ -f results/measurements.jsonl ]; then cat results/measurements.jsonl; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

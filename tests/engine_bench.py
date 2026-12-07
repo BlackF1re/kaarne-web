@@ -44,7 +44,8 @@ class Server(http.server.BaseHTTPRequestHandler):
 def measure(binary,url,profile,width,height,seconds,label):
     with tempfile.TemporaryDirectory(prefix="kw-engine-") as directory:
         env=dict(os.environ,XDG_DATA_HOME=directory+"/data",XDG_CACHE_HOME=directory+"/cache",
-                 XDG_CONFIG_HOME=directory+"/config",LIBGL_ALWAYS_SOFTWARE="1")
+                 XDG_CONFIG_HOME=directory+"/config",LIBGL_ALWAYS_SOFTWARE="1",
+                 WEBKIT_SKIA_ENABLE_CPU_RENDERING="1")
         proc=subprocess.Popen([binary,url,profile,str(width),str(height)],env=env,stdout=subprocess.PIPE,text=True,bufsize=1)
         q=queue.Queue()
         def reader():
@@ -91,6 +92,7 @@ def main():
     p.add_argument("--height",type=int,default=944)
     args=p.parse_args()
     if os.geteuid()==0 or args.seconds<1:p.error("Run as regular user; positive sample duration required")
+    failures=0
     with http.server.ThreadingHTTPServer(("127.0.0.1",0),Server) as server:
         t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
         try:
@@ -98,6 +100,12 @@ def main():
                 binary=str(Path(binary).resolve())
                 for profile in ("normal","compact"):
                     for path in ("/","/heavy"):
-                        measure(binary,f"http://127.0.0.1:{server.server_port}{path}",profile,args.width,args.height,args.seconds,Path(binary).name+":"+profile+":"+path)
+                        label=Path(binary).name+":"+profile+":"+path
+                        try:
+                            measure(binary,f"http://127.0.0.1:{server.server_port}{path}",profile,args.width,args.height,args.seconds,label)
+                        except (RuntimeError,OSError,subprocess.TimeoutExpired) as exc:
+                            failures+=1
+                            print(json.dumps({"label":label,"error":str(exc)}),flush=True)
         finally:server.shutdown();t.join()
+    if failures:raise SystemExit(1)
 if __name__=="__main__":main()
