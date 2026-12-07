@@ -2,6 +2,7 @@
 #include <gtk/gtk.h>
 #include <glib/gstdio.h>
 #include <webkit2/webkit2.h>
+#include "engine.inc"
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string.h>
@@ -27,6 +28,7 @@ typedef struct {
     GtkWidget *page, *label, *placeholder;
     WebKitWebView *view;
     WebKitWebViewSessionState *session;
+    GBytes *serialized;
     char *uri, *title;
     double zoom, magnification;
     guint content;
@@ -84,7 +86,7 @@ static void show_content(gboolean defaults);
 static void edit_home(void);
 static gboolean confirm(const char *s);
 static void command(GtkWidget *w,gpointer data);
-static void ensure_context(void);
+static gboolean ensure_context(void);
 static void unload(Tab *t);
 static gboolean web_uri(const char *s) {
     if (!s) return FALSE;
@@ -136,6 +138,7 @@ static int live(void) {
 static void free_tab(gpointer p) {
     Tab *t=p;
     if(t->session) webkit_web_view_session_state_unref(t->session);
+    if(t->serialized)g_bytes_unref(t->serialized);
     g_free(t->site);g_free(t->uri); g_free(t->title); g_free(t);
 }
 static void save_records(void) {
@@ -295,7 +298,6 @@ static void placeholder(Tab *t){
     gtk_box_pack_start(GTK_BOX(t->page),box,TRUE,TRUE,0);gtk_widget_show_all(box);
 }
 static void setup(Tab *t,WebKitWebView *related) {
-    ensure_context();
     if(t->placeholder){gtk_widget_destroy(t->placeholder);t->placeholder=NULL;}
     WebKitUserContentManager *manager=webkit_user_content_manager_new();
     if(related)t->view=WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,"related-view",related,
@@ -373,8 +375,12 @@ static gboolean resume(Tab *t,gboolean load_current) {
     GtkWidget *page=g_object_ref(t->page);
     gboolean room=has_room(TRUE);
     int index=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);g_object_unref(page);
-    if(!room || index<0)return FALSE;
+    if(!room || index<0 || !ensure_context())return FALSE;
     t=tab_at(index);setup(t,NULL);
+    if(t->serialized){
+        t->session=webkit_web_view_session_state_new(t->serialized);
+        g_bytes_unref(t->serialized);t->serialized=NULL;
+    }
     if(t->session) {
         webkit_web_view_restore_session_state(t->view,t->session);
         WebKitBackForwardListItem *item=webkit_back_forward_list_get_current_item(webkit_web_view_get_back_forward_list(t->view));
@@ -399,7 +405,7 @@ static Tab *new_tab_full(const char *uri,WebKitWebView *related,gboolean private
     if(filters_busy)return NULL;
     if(count()>=MAX_TABS){msg("Tab limit reached.");return NULL;}
     gboolean needs_view=related || strcmp(uri,"about:blank");
-    if(needs_view && !has_room(!related))return NULL;
+    if(needs_view && (!has_room(!related) || !ensure_context()))return NULL;
     Tab *t=g_new0(Tab,1);t->uri=g_strdup(uri);t->zoom=1;t->magnification=1;
     t->last_used=g_get_monotonic_time();t->content=default_content;t->private_tab=private_tab;
     if(related)for(int n=0;n<count();n++)if(tab_at(n)->view==related){
@@ -665,8 +671,9 @@ static void startup(GApplication *a,gpointer p){
     if(home_uri && !web_uri(home_uri)){g_free(home_uri);home_uri=NULL;}
     g_free(dir);g_free(cache);
 }
-static void ensure_context(void){
-    if(context)return;
+static gboolean ensure_context(void){
+    if(context)return TRUE;
+    if(!engine_load()){msg("WebKitGTK engine unavailable. Install a supported WebKitGTK 4.1 package.");return FALSE;}
     filters_init();
     char *dir=g_build_filename(g_get_user_data_dir(),"kaarne-web",NULL);
     char *cache=g_build_filename(g_get_user_cache_dir(),"kaarne-web",NULL);
@@ -685,6 +692,7 @@ static void ensure_context(void){
     webkit_cookie_manager_set_persistent_storage(webkit_web_context_get_cookie_manager(context),cookies,WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
     g_free(cookies);g_free(dir);g_free(cache);
     g_signal_connect(context,"download-started",G_CALLBACK(dl_start),NULL);
+    return TRUE;
 }
 static int launch(GApplication *a,GApplicationCommandLine *line,gpointer p){
     (void)a;(void)p;int argc=0;char **argv=g_application_command_line_get_arguments(line,&argc);
@@ -701,7 +709,7 @@ static int launch(GApplication *a,GApplicationCommandLine *line,gpointer p){
 }
 int main(int argc,char **argv){
     if(argc==2 && !strcmp(argv[1],"--self-test"))return self_test();
-    if(argc==2 && !strcmp(argv[1],"--version")){g_print("Kaarne Web 0.1.0 (WebKit %u.%u.%u)\n",webkit_get_major_version(),webkit_get_minor_version(),webkit_get_micro_version());return 0;}
+    if(argc==2 && !strcmp(argv[1],"--version")){if(!engine_load())return 1;g_print("Kaarne Web 0.1.0 (WebKit %u.%u.%u)\n",webkit_get_major_version(),webkit_get_minor_version(),webkit_get_micro_version());return 0;}
     if(geteuid()==0){g_printerr("Run as the desktop user, not root.\n");return 1;}
     umask(077);
     app=gtk_application_new("io.github.blackf1re.KaarneWeb",G_APPLICATION_HANDLES_COMMAND_LINE);

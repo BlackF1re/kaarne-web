@@ -16,10 +16,11 @@ $(error Unknown PROFILE: $(PROFILE))
 endif
 .PHONY: all test install clean
 all: $(BUILD)/kaarne-web
-$(BUILD)/kaarne-web: src/main.c src/chrome.inc src/features.inc src/content.inc Makefile
+$(BUILD)/kaarne-web: src/main.c src/chrome.inc src/features.inc src/content.inc src/engine.inc Makefile
 	mkdir -p $(BUILD)
-	$(CC) $(CPPFLAGS) $(COMMON) $(CFLAGS) $(TUNE) $(shell $(PKG_CONFIG) --cflags $(PKGS)) $< -o $@ $(LDFLAGS) $(LINK) $(shell $(PKG_CONFIG) --libs $(PKGS))
+	$(CC) $(CPPFLAGS) $(COMMON) $(CFLAGS) $(TUNE) $(shell $(PKG_CONFIG) --cflags $(PKGS)) $< -o $@ $(LDFLAGS) $(LINK) $(shell $(PKG_CONFIG) --libs gtk+-3.0) -ldl
 test: all
+	! readelf -d $(BUILD)/kaarne-web | grep -E 'NEEDED.*(libwebkit|libjavascriptcore)'
 	$(BUILD)/kaarne-web --self-test
 	$(BUILD)/kaarne-web --version
 install: all

@@ -23,8 +23,8 @@ static void save_session(void){
         g_key_file_set_double(file,group,"Zoom",t->view?webkit_web_view_get_zoom_level(t->view):t->zoom);
         /* Limit serialized opaque engine state to 256 KiB per tab. */
         WebKitWebViewSessionState *state=t->view?webkit_web_view_get_session_state(t->view):t->session;
-        if(state){
-            GBytes *bytes=webkit_web_view_session_state_serialize(state);
+        if(state || t->serialized){
+            GBytes *bytes=state?webkit_web_view_session_state_serialize(state):g_bytes_ref(t->serialized);
             gsize size=0;const guchar *raw=g_bytes_get_data(bytes,&size);
             if(size && size<=256*1024 && size<=budget){
                 budget-=size;
@@ -71,7 +71,7 @@ static void restore_session(void){
                 char *encoded=g_key_file_get_string(file,group,"State",NULL);
                 if(encoded && strlen(encoded)<=350000){
                     gsize size=0;guchar *raw=g_base64_decode(encoded,&size);
-                    if(size && size<=256*1024){GBytes *bytes=g_bytes_new_take(raw,size);t->session=webkit_web_view_session_state_new(bytes);g_bytes_unref(bytes);}
+                    if(size && size<=256*1024)t->serialized=g_bytes_new_take(raw,size);
                     else g_free(raw);
                 }
                 g_free(encoded);
@@ -167,7 +167,7 @@ static void cleared(GObject *o,GAsyncResult *res,gpointer p){
 }
 static void clear_data(void){
     if(!confirm("Clear all stored website data, cookies and cache? This signs you out of sites."))return;
-    ensure_context();
+    if(!ensure_context())return;
     webkit_website_data_manager_clear(webkit_web_context_get_website_data_manager(context),WEBKIT_WEBSITE_DATA_ALL,0,NULL,cleared,NULL);
 }
 static void page_saved(GObject *o,GAsyncResult *res,gpointer p){
