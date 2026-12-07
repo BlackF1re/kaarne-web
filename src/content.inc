@@ -34,6 +34,9 @@ static void loaded_filter(GObject *o,GAsyncResult *res,gpointer p){
 }
 static void filters_init(void){
     if(filters_busy)return;
+    gboolean ready=TRUE;
+    for(guint i=0;i<G_N_ELEMENTS(filters);i++)if(!filters[i].filter)ready=FALSE;
+    if(ready)return;
     filters_busy=TRUE;
     if(win)gtk_widget_set_sensitive(win,FALSE);
     char *path=g_build_filename(g_get_user_cache_dir(),"kaarne-web","filters",NULL);

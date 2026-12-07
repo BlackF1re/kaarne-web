@@ -136,6 +136,7 @@ static void show_menu(void){
     panel_row(body,"history","History","History");divider(body);
     panel_row(body,"find","Find on page","find");divider(body);
     panel_row(body,"down","Find next","find-next");divider(body);
+    panel_row(body,"close","Clear find highlights","find-end");divider(body);
     panel_row(body,"up","Page up","page-up");divider(body);
     panel_row(body,"down","Page down","page-down");divider(body);
     panel_row(body,"settings","Page options","content");divider(body);

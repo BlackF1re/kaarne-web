@@ -152,12 +152,18 @@ static gboolean permission(WebKitWebView *v,WebKitPermissionRequest *request,Tab
     if(WEBKIT_IS_GEOLOCATION_PERMISSION_REQUEST(request))kind="location";
     else if(WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(request))kind="camera or microphone";
     else if(WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(request))kind="notifications";
-    if(!kind || t!=active()){webkit_permission_request_deny(request);return TRUE;}
+    if(!kind || t!=active() || t->mixed_content || !t->uri || !g_str_has_prefix(t->uri,"https://")){webkit_permission_request_deny(request);return TRUE;}
     /* The public signal does not expose a trustworthy requesting frame origin
        for every type. Do not label an embedded origin as the top-level site. */
     char *s=g_strdup_printf("Allow this page or an embedded frame to access %s for this request?\n%s",kind,t->uri?t->uri:"");
+    GtkWidget *page=g_object_ref(t->page);
+    char *uri=g_strdup(t->uri);
     g_object_ref(request);gboolean yes=confirm(s);g_free(s);
-    if(yes)webkit_permission_request_allow(request);else webkit_permission_request_deny(request);
+    int index=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);
+    if(yes && index>=0 && tab_at(index)==active() && tab_at(index)->view==v && !g_strcmp0(uri,tab_at(index)->uri))
+        webkit_permission_request_allow(request);
+    else webkit_permission_request_deny(request);
+    g_object_unref(page);g_free(uri);
     g_object_unref(request);return TRUE;
 }
 static void cleared(GObject *o,GAsyncResult *res,gpointer p){
@@ -255,4 +261,18 @@ static void reader_ready(GObject *o,GAsyncResult *res,gpointer p){
 static void show_reader(void){
     Tab *t=active();if(!t || !t->view)return;
     webkit_web_view_evaluate_javascript(t->view,"(()=>{const a=document.querySelector('article,main,[role=main]')||document.body;return a?(a.innerText||'').slice(0,200000):''})()",-1,"kaarne-reader",NULL,NULL,reader_ready,NULL);
+}
+
+static gboolean release_context(gpointer p){
+    (void)p;context_timer=0;
+    if(win && tabs && !live() && !downloads && context){
+        /* The engine library stays resident, but the unused context and its
+           network process can be released. Active views are never affected. */
+        g_clear_object(&context);
+    }
+    return G_SOURCE_REMOVE;
+}
+static void maybe_release_context(void){
+    if(win && tabs && context && !live() && !downloads && !context_timer)
+        context_timer=g_timeout_add_seconds(15,release_context,NULL);
 }

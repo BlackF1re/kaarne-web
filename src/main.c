@@ -50,7 +50,8 @@ static char *record_path;
 static gboolean reduce_motion;
 static unsigned downloads;
 static gboolean auto_unload, restore_sessions=TRUE, restoring, closing_window;
-static guint session_timer, pressure_timer;
+static guint session_timer, pressure_timer, context_timer;
+static void maybe_release_context(void);
 static char *session_path;
 static GQueue recently_closed=G_QUEUE_INIT;
 static void schedule_session(void);
@@ -357,7 +358,11 @@ static gboolean has_room(gboolean ask) {
         int i=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);
         if(ok && i>=0 && can_unload(tab_at(i)))unload(tab_at(i));
         g_object_unref(page);
-        if(live()<max_live)return TRUE;
+        if(live()<max_live){
+            guint64 after=available_kib();
+            if(!pressure || !after || after>=20*1024)return TRUE;
+            msg("Memory reclamation pending. Retry when memory is available.");return FALSE;
+        }
     }
     if(live()<max_live && !victim && !pressure)return TRUE;
     msg(pressure?"Low available memory. Close or unload a background tab.":"Live tab limit reached. Close a tab or unload an eligible background tab.");
@@ -373,7 +378,7 @@ static void unload(Tab *t) {
         g_object_get(t->view,"magnification",&t->magnification,NULL);
     GtkWidget *v=GTK_WIDGET(t->view);t->view=NULL;
     g_signal_handlers_disconnect_by_data(v,t);gtk_widget_destroy(v);
-    placeholder(t);refresh(t,FALSE);schedule_session();
+    placeholder(t);refresh(t,FALSE);schedule_session();maybe_release_context();
 }
 static gboolean resume(Tab *t,gboolean load_current) {
     if(t->view)return TRUE;
@@ -447,7 +452,7 @@ static void close_tab(Tab *t) {
         gtk_widget_destroy(page);g_object_unref(page);
     }
     if(!count())new_tab("about:blank",NULL);
-    update_count();schedule_session();
+    update_count();schedule_session();maybe_release_context();
 }
 static void request_close(Tab *t){
     if(!t)return;
@@ -579,7 +584,8 @@ static void command(GtkWidget *w,gpointer data) {
         }else if(t && webkit_web_view_is_loading(t->view))webkit_web_view_stop_loading(t->view);
         else if(t)webkit_web_view_reload(t->view);
     }else if(t && t->view){
-        if(!strcmp(cmd,"zoom-reset")){
+        if(!strcmp(cmd,"find-end"))webkit_find_controller_search_finish(webkit_web_view_get_find_controller(t->view));
+        else if(!strcmp(cmd,"zoom-reset")){
             webkit_web_view_set_zoom_level(t->view,1.0);
             if(g_object_class_find_property(G_OBJECT_GET_CLASS(t->view),"magnification"))
                 g_object_set(t->view,"magnification",1.0,NULL);
@@ -592,6 +598,8 @@ static void command(GtkWidget *w,gpointer data) {
             double z=webkit_web_view_get_zoom_level(t->view);
             webkit_web_view_set_zoom_level(t->view,CLAMP(z+(!strcmp(cmd,"zoom-in")?0.1:-0.1),0.5,2.5));
         }else if(!strcmp(cmd,"page-up")||!strcmp(cmd,"page-down")){
+            /* Isolated-world evaluation does not alter the page's script globals.
+               Normal keyboard PageUp/PageDown also work without page scripts. */
             webkit_web_view_evaluate_javascript(t->view,!strcmp(cmd,"page-up")?
                 "window.scrollBy({top:-innerHeight*0.85,behavior:'instant'})":
                 "window.scrollBy({top:innerHeight*0.85,behavior:'instant'})",
@@ -618,6 +626,7 @@ static void dl_finished(WebKitDownload *d,gpointer p){
     (void)p;if(downloads)downloads--;
     g_object_set_data(G_OBJECT(d),"kw-finished",GINT_TO_POINTER(1));
     if(win && !g_object_get_data(G_OBJECT(d),"failed"))msg("Download finished.");
+    maybe_release_context();
 }
 static void dl_failed(WebKitDownload *d,GError *e,gpointer p){
     (void)p;g_object_set_data(G_OBJECT(d),"failed",GINT_TO_POINTER(1));if(win)msg(e->message);
@@ -642,7 +651,16 @@ static gboolean window_delete(GtkWidget *w,GdkEvent *e,gpointer p){
 static gboolean key_pressed(GtkWidget *w,GdkEventKey *e,gpointer p){
     (void)w;(void)p;const char *cmd=NULL;
     guint modifiers=e->state & gtk_accelerator_get_default_mod_mask();
-    if(modifiers==GDK_CONTROL_MASK){
+    if(modifiers==(GDK_CONTROL_MASK|GDK_SHIFT_MASK)){
+        if(gdk_keyval_to_lower(e->keyval)==GDK_KEY_n)cmd="private";
+        else if(gdk_keyval_to_lower(e->keyval)==GDK_KEY_t)cmd="reopen";
+    }else if(modifiers==GDK_CONTROL_MASK && e->keyval==GDK_KEY_Tab){
+        if(count()>1){
+            gtk_notebook_set_current_page(GTK_NOTEBOOK(tabs),(gtk_notebook_get_current_page(GTK_NOTEBOOK(tabs))+1)%count());
+            Tab *t=active();if(t && !t->view && web_uri(t->uri))restore(t);
+        }
+        return TRUE;
+    }else if(modifiers==GDK_CONTROL_MASK){
         switch(gdk_keyval_to_lower(e->keyval)){
         case GDK_KEY_l:gtk_widget_grab_focus(address);gtk_editable_select_region(GTK_EDITABLE(address),0,-1);return TRUE;
         case GDK_KEY_t:cmd="new";break;
@@ -702,6 +720,7 @@ static void startup(GApplication *a,gpointer p){
     g_free(dir);g_free(cache);
 }
 static gboolean ensure_context(void){
+    if(context_timer){g_source_remove(context_timer);context_timer=0;}
     if(context)return TRUE;
     if(!engine_load()){msg("WebKitGTK engine unavailable. Install a supported WebKitGTK 4.1 package.");return FALSE;}
     filters_init();
@@ -747,6 +766,7 @@ int main(int argc,char **argv){
     int rc=g_application_run(G_APPLICATION(app),argc,argv);
     if(session_timer)g_source_remove(session_timer);
     if(pressure_timer)g_source_remove(pressure_timer);
+    if(context_timer)g_source_remove(context_timer);
     g_object_unref(app);if(context)g_object_unref(context);if(records)g_key_file_unref(records);
     if(download_items)g_ptr_array_unref(download_items);
     filters_cleanup();g_queue_clear_full(&recently_closed,g_free);g_free(session_path);g_free(record_path);g_free(home_uri);return rc;

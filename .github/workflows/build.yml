@@ -56,7 +56,17 @@ jobs:
 
   runtime:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: desktop
+            depth: 24
+          - mode: eink
+            depth: 24
+          - mode: eink
+            depth: 16
     steps:
       - uses: actions/checkout@v4
       - name: Install native test dependencies
@@ -76,10 +86,10 @@ jobs:
           make test
           mkdir -p runtime-results
           set -o pipefail
-          dbus-run-session -- xvfb-run -a -s '-screen 0 758x1024x24' python3 tests/smoke.py build/generic/kaarne-web | tee runtime-results/smoke.jsonl
+          dbus-run-session -- xvfb-run -a -s '-screen 0 758x1024x${{ matrix.depth }}' python3 tests/smoke.py build/generic/kaarne-web '${{ matrix.mode }}' | tee runtime-results/smoke.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: runtime-amd64
+          name: runtime-amd64-${{ matrix.mode }}-${{ matrix.depth }}
           path: runtime-results/
           if-no-files-found: warn
