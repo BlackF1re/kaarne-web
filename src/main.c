@@ -12,7 +12,8 @@
 #define KAARNE_DEFAULT_EINK 0
 #endif
 static int max_live=8;
-static gboolean low_memory,eink;
+static gboolean low_memory,very_low_memory,eink;
+static guint web_memory_mb=160,network_memory_mb=48;
 #define MAX_RECORDS 200
 
 typedef enum {
@@ -717,8 +718,21 @@ static void startup(GApplication *a,gpointer p){
     g_key_file_load_from_file(records,record_path,G_KEY_FILE_NONE,NULL);
     search_engine=CLAMP(g_key_file_get_integer(records,"Settings","SearchEngine",NULL),0,(int)G_N_ELEMENTS(search_prefixes)-1);
     long pages=sysconf(_SC_PHYS_PAGES), page_size=sysconf(_SC_PAGESIZE);
-    low_memory=pages>0 && page_size>0 && (guint64)pages*(guint64)page_size<=512ULL*1024*1024;
-    max_live=low_memory?2:8;
+    guint64 ram=pages>0 && page_size>0?(guint64)pages*(guint64)page_size:0;
+    low_memory=ram && ram<=512ULL*1024*1024;
+    very_low_memory=ram && ram<=320ULL*1024*1024;
+    const char *profile=g_getenv("KAARNE_WEB_MEMORY_PROFILE");
+    if(profile && !strcmp(profile,"compact")){low_memory=TRUE;very_low_memory=TRUE;}
+    if(profile && !strcmp(profile,"normal")){low_memory=FALSE;very_low_memory=FALSE;}
+    max_live=very_low_memory?1:low_memory?2:8;
+    web_memory_mb=very_low_memory?96:160;
+    network_memory_mb=very_low_memory?32:48;
+    const char *limits[]={g_getenv("KAARNE_WEB_WEB_MEMORY_MB"),g_getenv("KAARNE_WEB_NETWORK_MEMORY_MB")};
+    guint *targets[]={&web_memory_mb,&network_memory_mb};
+    for(guint i=0;i<G_N_ELEMENTS(limits);i++)if(limits[i]){
+        char *end=NULL;guint64 n=g_ascii_strtoull(limits[i],&end,10);
+        if(end && !*end && n>=16 && n<=4096)*targets[i]=(guint)n;
+    }
     const char *limit=g_getenv("KAARNE_WEB_LIVE_TABS");
     if(limit){
         char *end=NULL;gint64 n=g_ascii_strtoll(limit,&end,10);
@@ -750,10 +764,20 @@ static gboolean ensure_context(void){
     char *cache=g_build_filename(g_get_user_cache_dir(),"kaarne-web",NULL);
     WebKitMemoryPressureSettings *pressure=webkit_memory_pressure_settings_new();
     if(low_memory){
-        webkit_memory_pressure_settings_set_memory_limit(pressure,160);
-        webkit_memory_pressure_settings_set_poll_interval(pressure,5);
+        webkit_memory_pressure_settings_set_memory_limit(pressure,web_memory_mb);
+        webkit_memory_pressure_settings_set_poll_interval(pressure,2);
+        webkit_memory_pressure_settings_set_conservative_threshold(pressure,0.30);
+        webkit_memory_pressure_settings_set_strict_threshold(pressure,0.65);
+        webkit_memory_pressure_settings_set_kill_threshold(pressure,0);
+        WebKitMemoryPressureSettings *network=webkit_memory_pressure_settings_new();
+        webkit_memory_pressure_settings_set_memory_limit(network,network_memory_mb);
+        webkit_memory_pressure_settings_set_poll_interval(network,2);
+        webkit_memory_pressure_settings_set_conservative_threshold(network,0.30);
+        webkit_memory_pressure_settings_set_strict_threshold(network,0.65);
+        webkit_memory_pressure_settings_set_kill_threshold(network,0);
+        webkit_website_data_manager_set_memory_pressure_settings(network);
+        webkit_memory_pressure_settings_free(network);
     }
-    webkit_memory_pressure_settings_set_kill_threshold(pressure,0);
     WebKitWebsiteDataManager *manager=webkit_website_data_manager_new("base-data-directory",dir,"base-cache-directory",cache,NULL);
     context=g_object_new(WEBKIT_TYPE_WEB_CONTEXT,"website-data-manager",manager,"memory-pressure-settings",pressure,NULL);
     webkit_memory_pressure_settings_free(pressure);g_object_unref(manager);

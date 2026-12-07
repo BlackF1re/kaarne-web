@@ -107,6 +107,9 @@ static __typeof__(&webkit_feature_list_get) kw_webkit_feature_list_get;
 static __typeof__(&webkit_feature_get_identifier) kw_webkit_feature_get_identifier;
 static __typeof__(&webkit_settings_set_feature_enabled) kw_webkit_settings_set_feature_enabled;
 static __typeof__(&webkit_feature_list_unref) kw_webkit_feature_list_unref;
+static __typeof__(&webkit_memory_pressure_settings_set_conservative_threshold) kw_webkit_memory_pressure_settings_set_conservative_threshold;
+static __typeof__(&webkit_memory_pressure_settings_set_strict_threshold) kw_webkit_memory_pressure_settings_set_strict_threshold;
+static __typeof__(&webkit_website_data_manager_set_memory_pressure_settings) kw_webkit_website_data_manager_set_memory_pressure_settings;
 static gboolean engine_load(void){
     static void *handle;
     if(handle)return TRUE;
@@ -326,6 +329,12 @@ static gboolean engine_load(void){
     if(!kw_webkit_settings_set_feature_enabled){g_printerr("Missing WebKitGTK API: webkit_settings_set_feature_enabled\n");goto fail;}
     kw_webkit_feature_list_unref=(__typeof__(kw_webkit_feature_list_unref))dlsym(handle,"webkit_feature_list_unref");
     if(!kw_webkit_feature_list_unref){g_printerr("Missing WebKitGTK API: webkit_feature_list_unref\n");goto fail;}
+    kw_webkit_memory_pressure_settings_set_conservative_threshold=(__typeof__(kw_webkit_memory_pressure_settings_set_conservative_threshold))dlsym(handle,"webkit_memory_pressure_settings_set_conservative_threshold");
+    if(!kw_webkit_memory_pressure_settings_set_conservative_threshold){g_printerr("Missing WebKitGTK API: webkit_memory_pressure_settings_set_conservative_threshold\n");goto fail;}
+    kw_webkit_memory_pressure_settings_set_strict_threshold=(__typeof__(kw_webkit_memory_pressure_settings_set_strict_threshold))dlsym(handle,"webkit_memory_pressure_settings_set_strict_threshold");
+    if(!kw_webkit_memory_pressure_settings_set_strict_threshold){g_printerr("Missing WebKitGTK API: webkit_memory_pressure_settings_set_strict_threshold\n");goto fail;}
+    kw_webkit_website_data_manager_set_memory_pressure_settings=(__typeof__(kw_webkit_website_data_manager_set_memory_pressure_settings))dlsym(handle,"webkit_website_data_manager_set_memory_pressure_settings");
+    if(!kw_webkit_website_data_manager_set_memory_pressure_settings){g_printerr("Missing WebKitGTK API: webkit_website_data_manager_set_memory_pressure_settings\n");goto fail;}
     return TRUE;
 fail:
     dlclose(handle);handle=NULL;return FALSE;
@@ -470,3 +479,9 @@ fail:
 #define webkit_settings_set_feature_enabled kw_webkit_settings_set_feature_enabled
 
 #define webkit_feature_list_unref kw_webkit_feature_list_unref
+
+#define webkit_memory_pressure_settings_set_conservative_threshold kw_webkit_memory_pressure_settings_set_conservative_threshold
+
+#define webkit_memory_pressure_settings_set_strict_threshold kw_webkit_memory_pressure_settings_set_strict_threshold
+
+#define webkit_website_data_manager_set_memory_pressure_settings kw_webkit_website_data_manager_set_memory_pressure_settings
