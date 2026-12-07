@@ -22,3 +22,7 @@ Use the same cold/warm local test page and representative live sites on each bui
 Compare generic and Cortex-A8 builds with the same WebKitGTK version. Compare -Os and -O2 and LTO before claiming a speedup. Compiler flags tune only the application shell, not the installed engine. Optimize engine and renderer only after measuring a reproducible bottleneck.
 
 No hardware qualification has been completed. Extensions, password management, private browsing, durable tab sessions and a full download manager are not implemented.
+
+## Content and tab policy
+
+New tabs inherit the global content policy (mobile UA, scripts/images/media enabled and autoplay blocked by default). Page options affect the current tab; applying changes reloads the page. A mobile UA is a request hint, not a guarantee of mobile markup or viewport emulation. Engine/build limitations, site behavior and media codecs still apply. Blank tabs use GTK only, with lazy WebKit context creation. When a page needs a slot, the least recently used eligible background view can be unloaded only after explicit confirmation. Pinned tabs, loading tabs, active capture/audio and downloads are excluded. Session history, layout zoom and (where supported) visual magnification are retained in memory; live JavaScript, unsaved forms and exact scroll position are not guaranteed. Native pinch behavior is supplied by WebKit and requires physical testing. Never disable the sandbox or TLS validation.

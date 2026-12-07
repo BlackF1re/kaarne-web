@@ -138,6 +138,7 @@ static void show_menu(void){
     panel_row(body,"down","Find next","find-next");divider(body);
     panel_row(body,"up","Page up","page-up");divider(body);
     panel_row(body,"down","Page down","page-down");divider(body);
+    panel_row(body,"settings","Page options","content");divider(body);
     panel_row(body,"settings","Settings","settings");
     gtk_widget_show_all(menu_popover);gtk_popover_popup(GTK_POPOVER(menu_popover));
 }
@@ -147,7 +148,7 @@ static void select_tab(GtkWidget *w,gpointer data){
     if(i>=0){
         gtk_popover_popdown(GTK_POPOVER(tabs_popover));
         gtk_notebook_set_current_page(GTK_NOTEBOOK(tabs),i);
-        Tab *t=active();if(t && !t->view)restore(t);
+        Tab *t=active();if(t && !t->view && (t->session || web_uri(t->uri)))restore(t);
     }
 }
 static void close_from_list(GtkWidget *w,gpointer data){
@@ -175,7 +176,7 @@ static void show_tabs(void){
         const char *title=t->title?t->title:(t->uri && strcmp(t->uri,"about:blank")?t->uri:"New tab");
         GtkWidget *l=gtk_label_new(title);gtk_label_set_xalign(GTK_LABEL(l),0);
         gtk_label_set_max_width_chars(GTK_LABEL(l),22);gtk_label_set_ellipsize(GTK_LABEL(l),PANGO_ELLIPSIZE_END);
-        GtkWidget *meta=gtk_label_new(t->view?(t==active()?"Current tab":"Loaded"):"Unloaded");
+        GtkWidget *meta=gtk_label_new(t->pinned?"Keep loaded":t->view?(t==active()?"Current tab":"Loaded"):(t->session || web_uri(t->uri)?"Unloaded":"New tab"));
         style(meta,"kw-meta");gtk_label_set_xalign(GTK_LABEL(meta),0);
         gtk_box_pack_start(GTK_BOX(labels),l,FALSE,FALSE,0);gtk_box_pack_start(GTK_BOX(labels),meta,FALSE,FALSE,0);
         gtk_container_add(GTK_CONTAINER(b),labels);
@@ -225,6 +226,8 @@ static void show_settings(void){
     gtk_box_pack_start(GTK_BOX(zoom),text_button("100%","zoom-reset"),TRUE,TRUE,0);
     gtk_box_pack_start(GTK_BOX(zoom),text_button("+","zoom-in"),TRUE,TRUE,0);
     gtk_box_pack_start(GTK_BOX(box),zoom,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(box),text_button("Default website options","default-content"),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(box),text_button("Home page","home-edit"),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),heading("Memory and history"),FALSE,FALSE,0);
     char *s=g_strdup_printf("%d of %d live tabs",live(),max_live);
     GtkWidget *meta=gtk_label_new(s);g_free(s);style(meta,"kw-meta");gtk_label_set_xalign(GTK_LABEL(meta),0);
@@ -232,6 +235,80 @@ static void show_settings(void){
     gtk_box_pack_start(GTK_BOX(box),text_button("Unload background tabs","unload"),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),text_button("Clear history","clear-history"),FALSE,FALSE,0);
     gtk_widget_show_all(d);gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);
+}
+static void edit_home(void){
+    GtkWidget *d=gtk_dialog_new_with_buttons("Home page",GTK_WINDOW(win),GTK_DIALOG_MODAL,
+        "Cancel",GTK_RESPONSE_CANCEL,"Save",GTK_RESPONSE_ACCEPT,NULL);
+    style(d,"kw-dialog");
+    GtkWidget *box=gtk_dialog_get_content_area(GTK_DIALOG(d));
+    gtk_container_set_border_width(GTK_CONTAINER(box),24);
+    GtkWidget *e=gtk_entry_new();gtk_entry_set_placeholder_text(GTK_ENTRY(e),"Empty: native start page");
+    gtk_entry_set_text(GTK_ENTRY(e),home_uri?home_uri:"");
+    gtk_widget_set_size_request(e,300,56);gtk_box_pack_start(GTK_BOX(box),e,FALSE,FALSE,0);
+    gtk_widget_show_all(d);
+    if(gtk_dialog_run(GTK_DIALOG(d))==GTK_RESPONSE_ACCEPT){
+        char *s=g_strdup(gtk_entry_get_text(GTK_ENTRY(e)));g_strstrip(s);
+        if(!*s || web_uri(s)){
+            g_free(home_uri);home_uri=*s?g_strdup(s):NULL;
+            g_key_file_set_string(records,"Settings","Home",home_uri?home_uri:"");save_records();
+        }else msg("Home page must be an HTTP or HTTPS URL.");
+        g_free(s);
+    }
+    gtk_widget_destroy(d);
+}
+static void show_content(gboolean defaults){
+    Tab *t=active();
+    if(!defaults && !t)return;
+    GtkWidget *page=!defaults?g_object_ref(t->page):NULL;
+    guint value=defaults?default_content:t->content;
+    GtkWidget *d=gtk_dialog_new_with_buttons(defaults?"Default website options":"This tab",GTK_WINDOW(win),GTK_DIALOG_MODAL,
+        "Cancel",GTK_RESPONSE_CANCEL,defaults?"Save":"Apply / reload",GTK_RESPONSE_ACCEPT,NULL);
+    style(d,"kw-dialog");gtk_window_set_default_size(GTK_WINDOW(d),440,560);
+    GtkWidget *outer=gtk_dialog_get_content_area(GTK_DIALOG(d));
+    GtkWidget *sc=gtk_scrolled_window_new(NULL,NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(sc),CLAMP(gtk_widget_get_allocated_height(win)-170,120,560));
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(sc),TRUE);
+    gtk_box_pack_start(GTK_BOX(outer),sc,TRUE,TRUE,0);
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+    gtk_container_set_border_width(GTK_CONTAINER(box),24);gtk_container_add(GTK_CONTAINER(sc),box);
+    static const char *names[]={"Mobile website","JavaScript","Images","Audio and video","WebGL","Web Audio","WebRTC","Autoplay"};
+    GtkWidget *checks[G_N_ELEMENTS(names)];
+    for(guint i=0;i<G_N_ELEMENTS(names);i++){
+        checks[i]=gtk_check_button_new_with_label(names[i]);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]),!!(value&(1u<<i)));
+        gtk_widget_set_size_request(checks[i],-1,64);gtk_box_pack_start(GTK_BOX(box),checks[i],FALSE,FALSE,0);
+        divider(box);
+    }
+    GtkWidget *pin=NULL;
+    if(!defaults){
+        pin=gtk_check_button_new_with_label("Keep tab loaded");gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(pin),t->pinned);
+        gtk_widget_set_size_request(pin,-1,64);gtk_box_pack_start(GTK_BOX(box),pin,FALSE,FALSE,0);
+    }
+    GtkWidget *hint=gtk_label_new(defaults?"Applies to new tabs.":"Changes reload the page and can lose unsaved forms.");
+    gtk_label_set_line_wrap(GTK_LABEL(hint),TRUE);style(hint,"kw-meta");gtk_box_pack_start(GTK_BOX(box),hint,FALSE,FALSE,0);
+    gtk_dialog_add_button(GTK_DIALOG(d),"Full",1);gtk_dialog_add_button(GTK_DIALOG(d),"Text only",2);
+    gtk_widget_show_all(d);
+    int response;
+    while((response=gtk_dialog_run(GTK_DIALOG(d)))==1 || response==2){
+        for(guint i=1;i<G_N_ELEMENTS(names);i++)gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]),response==1);
+    }
+    if(response==GTK_RESPONSE_ACCEPT){
+        guint next=0;
+        for(guint i=0;i<G_N_ELEMENTS(names);i++)if(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(checks[i])))next|=1u<<i;
+        if(defaults){default_content=next;g_key_file_set_integer(records,"Settings","Content",(int)next);save_records();}
+        else{
+            int index=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);
+            if(index>=0){
+                t=tab_at(index);t->pinned=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(pin));
+                if(t->content!=next){
+                    t->content=next;
+                    if(t->view){apply_content(t);webkit_web_view_reload(t->view);}
+                }
+            }
+        }
+    }
+    gtk_widget_destroy(d);if(page)g_object_unref(page);
 }
 static void entry_go(GtkEntry *e,GtkEntryIconPosition pos,GdkEvent *event,gpointer p){
     (void)event;(void)p;if(pos==GTK_ENTRY_ICON_SECONDARY)entered(e,NULL);
