@@ -143,6 +143,7 @@ static void show_menu(void){
     panel_row(body,"history","Recently closed","reopen");divider(body);
     panel_row(body,"settings","Connection and permissions","site-info");divider(body);
     panel_row(body,"settings","Save page","save-page");divider(body);
+    panel_row(body,"bookmark","Read as text","reader");divider(body);
     panel_row(body,"settings","Fullscreen","fullscreen");divider(body);
     panel_row(body,"settings","Settings","settings");
     gtk_widget_show_all(menu_popover);gtk_popover_popup(GTK_POPOVER(menu_popover));
@@ -236,6 +237,7 @@ static void show_settings(void){
     gtk_box_pack_start(GTK_BOX(box),zoom,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),text_button("Default website options","default-content"),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),text_button("Home page","home-edit"),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(box),text_button("Search engine","search-edit"),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),heading("Memory and history"),FALSE,FALSE,0);
     char *s=g_strdup_printf("%d of %d live tabs",live(),max_live);
     GtkWidget *meta=gtk_label_new(s);g_free(s);style(meta,"kw-meta");gtk_label_set_xalign(GTK_LABEL(meta),0);
@@ -282,7 +284,7 @@ static void show_content(gboolean defaults){
     gtk_box_pack_start(GTK_BOX(outer),sc,TRUE,TRUE,0);
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
     gtk_container_set_border_width(GTK_CONTAINER(box),24);gtk_container_add(GTK_CONTAINER(sc),box);
-    static const char *names[]={"Mobile website","JavaScript","Images","Audio and video","WebGL","Web Audio","WebRTC","Autoplay","Downloaded fonts","Third-party scripts","Third-party frames","Known ad / tracker domains"};
+    static const char *names[]={"Mobile website","JavaScript","Images","Audio and video","WebGL","Web Audio","WebRTC","Autoplay","Downloaded fonts","Third-party scripts","Third-party frames","Allow known ad / tracker domains"};
     GtkWidget *checks[G_N_ELEMENTS(names)];
     for(guint i=0;i<G_N_ELEMENTS(names);i++){
         checks[i]=gtk_check_button_new_with_label(names[i]);
@@ -302,11 +304,12 @@ static void show_content(gboolean defaults){
     gtk_label_set_line_wrap(GTK_LABEL(hint),TRUE);style(hint,"kw-meta");gtk_box_pack_start(GTK_BOX(box),hint,FALSE,FALSE,0);
     gtk_dialog_add_button(GTK_DIALOG(d),"Full",1);gtk_dialog_add_button(GTK_DIALOG(d),"Text only",2);
     gtk_dialog_add_button(GTK_DIALOG(d),"Light",3);
+    gtk_dialog_add_button(GTK_DIALOG(d),"Default",4);
     gtk_widget_show_all(d);
     int response;
-    while((response=gtk_dialog_run(GTK_DIALOG(d)))==1 || response==2 || response==3){
-        guint preset=response==1?FULL_CONTENT:response==3?(JAVASCRIPT|IMAGES|THIRD_SCRIPTS|THIRD_FRAMES):0;
-        for(guint i=1;i<G_N_ELEMENTS(names);i++)gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]),!!(preset&(1u<<i)));
+    while((response=gtk_dialog_run(GTK_DIALOG(d)))>=1 && response<=4){
+        guint preset=response==1?FULL_CONTENT:response==3?(JAVASCRIPT|IMAGES|THIRD_SCRIPTS|THIRD_FRAMES):response==4?DEFAULT_CONTENT:0;
+        for(guint i=response==4?0:1;i<G_N_ELEMENTS(names);i++)gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]),!!(preset&(1u<<i)));
     }
     if(response==GTK_RESPONSE_ACCEPT){
         guint next=0;

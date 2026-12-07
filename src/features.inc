@@ -131,7 +131,7 @@ static void show_site_info(void){
     gboolean tls=webkit_web_view_get_tls_info(t->view,&cert,&errors);
     const char *uri=webkit_web_view_get_uri(t->view);
     GtkWidget *d=gtk_message_dialog_new(GTK_WINDOW(win),GTK_DIALOG_MODAL,GTK_MESSAGE_INFO,GTK_BUTTONS_CLOSE,
-        "%s",tls && !errors?"HTTPS connection verified":"Connection not verified as HTTPS");
+        "%s",tls && !errors && !t->mixed_content?"HTTPS connection verified":"Connection not verified as HTTPS");
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d),"%s",uri?uri:"");
     if(cert){
         char *subject=g_tls_certificate_get_subject_name(cert);
@@ -188,8 +188,71 @@ static void save_page(void){
     }
     gtk_widget_destroy(d);g_object_unref(v);
 }
+static void cancel_download(GtkButton *b,gpointer p){
+    WebKitDownload *d=p;
+    if(!g_object_get_data(G_OBJECT(d),"kw-finished"))webkit_download_cancel(d);
+    gtk_widget_set_sensitive(GTK_WIDGET(b),FALSE);
+}
 static void show_downloads(void){
-    char *s=g_strdup_printf("%u active download(s). Completed files are stored in the chosen directory.",downloads);
-    GtkWidget *d=gtk_message_dialog_new(GTK_WINDOW(win),GTK_DIALOG_MODAL,GTK_MESSAGE_INFO,GTK_BUTTONS_CLOSE,"%s",s);
-    g_free(s);gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);
+    GtkWidget *d=gtk_dialog_new_with_buttons("Downloads",GTK_WINDOW(win),GTK_DIALOG_MODAL,"Close",GTK_RESPONSE_CLOSE,NULL);
+    gtk_window_set_default_size(GTK_WINDOW(d),440,440);
+    GtkWidget *outer=gtk_dialog_get_content_area(GTK_DIALOG(d)),*scroll=gtk_scrolled_window_new(NULL,NULL);
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);gtk_container_set_border_width(GTK_CONTAINER(box),16);
+    gtk_container_add(GTK_CONTAINER(scroll),box);gtk_box_pack_start(GTK_BOX(outer),scroll,TRUE,TRUE,0);
+    if(!download_items->len)gtk_box_pack_start(GTK_BOX(box),gtk_label_new("No downloads in this session."),FALSE,FALSE,0);
+    for(guint i=0;i<download_items->len;i++){
+        WebKitDownload *item=g_ptr_array_index(download_items,i);const char *dest=webkit_download_get_destination(item);
+        char *name=dest?g_path_get_basename(dest):g_strdup("Pending download");
+        gboolean done=!!g_object_get_data(G_OBJECT(item),"kw-finished");
+        const char *state=g_object_get_data(G_OBJECT(item),"failed")?"Failed / cancelled":done?"Complete":"Downloading";
+        char *caption=g_strdup_printf("%s\n%s — %.0f%%",name,state,100*webkit_download_get_estimated_progress(item));
+        GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8),*label=gtk_label_new(caption);
+        gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);gtk_label_set_max_width_chars(GTK_LABEL(label),30);
+        gtk_label_set_xalign(GTK_LABEL(label),0);gtk_widget_set_size_request(row,-1,64);
+        gtk_box_pack_start(GTK_BOX(row),label,TRUE,TRUE,0);
+        if(!done){
+            GtkWidget *cancel=gtk_button_new_with_label("Cancel");
+            g_signal_connect_data(cancel,"clicked",G_CALLBACK(cancel_download),item,NULL,0);
+            g_object_set_data_full(G_OBJECT(cancel),"download-ref",g_object_ref(item),g_object_unref);
+            gtk_box_pack_end(GTK_BOX(row),cancel,FALSE,FALSE,0);
+        }
+        gtk_box_pack_start(GTK_BOX(box),row,FALSE,FALSE,0);g_free(name);g_free(caption);
+    }
+    gtk_widget_show_all(d);gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);
+}
+static void edit_search(void){
+    GtkWidget *d=gtk_dialog_new_with_buttons("Search engine",GTK_WINDOW(win),GTK_DIALOG_MODAL,"Cancel",GTK_RESPONSE_CANCEL,"Save",GTK_RESPONSE_ACCEPT,NULL);
+    GtkWidget *box=gtk_dialog_get_content_area(GTK_DIALOG(d)),*combo=gtk_combo_box_text_new();
+    gtk_container_set_border_width(GTK_CONTAINER(box),24);gtk_widget_set_size_request(combo,280,64);
+    static const char *names[]={"DuckDuckGo","Google","Bing","Brave Search"};
+    for(guint i=0;i<G_N_ELEMENTS(names);i++)gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(combo),names[i]);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(combo),search_engine);gtk_box_pack_start(GTK_BOX(box),combo,FALSE,FALSE,0);
+    gtk_widget_show_all(d);
+    if(gtk_dialog_run(GTK_DIALOG(d))==GTK_RESPONSE_ACCEPT){
+        int n=gtk_combo_box_get_active(GTK_COMBO_BOX(combo));
+        if(n>=0 && n<(int)G_N_ELEMENTS(names)){search_engine=n;g_key_file_set_integer(records,"Settings","SearchEngine",n);save_records();}
+    }
+    gtk_widget_destroy(d);
+}
+static void reader_ready(GObject *o,GAsyncResult *res,gpointer p){
+    (void)p;GError *error=NULL;
+    JSCValue *value=webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o),res,&error);
+    if(!value){if(win)msg(error?error->message:"Reader unavailable.");g_clear_error(&error);return;}
+    char *text=jsc_value_to_string(value);g_object_unref(value);
+    if(!win || !text){g_free(text);return;}
+    GtkWidget *d=gtk_dialog_new_with_buttons("Reader",GTK_WINDOW(win),GTK_DIALOG_MODAL,"Close",GTK_RESPONSE_CLOSE,NULL);
+    gtk_window_set_default_size(GTK_WINDOW(d),660,680);
+    GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL),*view=gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(view),FALSE);gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(view),FALSE);
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view),GTK_WRAP_WORD_CHAR);
+    gtk_text_view_set_left_margin(GTK_TEXT_VIEW(view),24);gtk_text_view_set_right_margin(GTK_TEXT_VIEW(view),24);
+    GtkTextBuffer *buffer=gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));gtk_text_buffer_set_text(buffer,text,-1);
+    GtkTextTag *tag=gtk_text_buffer_create_tag(buffer,"reader-size","size-points",16.0,NULL);
+    GtkTextIter first,last;gtk_text_buffer_get_bounds(buffer,&first,&last);gtk_text_buffer_apply_tag(buffer,tag,&first,&last);
+    gtk_container_add(GTK_CONTAINER(scroll),view);gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(d))),scroll,TRUE,TRUE,0);
+    gtk_widget_show_all(d);gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);g_free(text);
+}
+static void show_reader(void){
+    Tab *t=active();if(!t || !t->view)return;
+    webkit_web_view_evaluate_javascript(t->view,"(()=>{const a=document.querySelector('article,main,[role=main]')||document.body;return a?(a.innerText||'').slice(0,200000):''})()",-1,"kaarne-reader",NULL,NULL,reader_ready,NULL);
 }

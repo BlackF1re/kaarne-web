@@ -24,6 +24,11 @@ typedef enum {
 #define DEFAULT_CONTENT (MOBILE|JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|FONTS|THIRD_SCRIPTS|THIRD_FRAMES)
 static guint default_content=DEFAULT_CONTENT;
 static char *home_uri;
+static guint search_engine;
+static const char *search_prefixes[]={"https://duckduckgo.com/?q=","https://www.google.com/search?q=","https://www.bing.com/search?q=","https://search.brave.com/search?q="};
+static GPtrArray *download_items;
+static void show_reader(void);
+static void edit_search(void);
 typedef struct {
     GtkWidget *page, *label, *placeholder;
     WebKitWebView *view;
@@ -111,7 +116,7 @@ static char *resolve(const char *input) {
         if (web_uri(u)) { g_free(s); return u; } g_free(u);
     }
     char *q=g_uri_escape_string(s,NULL,FALSE);
-    char *u=g_strconcat("https://duckduckgo.com/?q=",q,NULL);
+    char *u=g_strconcat(search_prefixes[search_engine],q,NULL);
     g_free(s); g_free(q); return u;
 }
 static int self_test(void) {
@@ -465,13 +470,18 @@ static void entered(GtkEntry *e,gpointer data) {
     if(u){navigate(u);g_free(u);}else msg("Invalid or unsupported address.");
 }
 static gboolean confirm(const char *s) {
-    GtkWidget *d=gtk_message_dialog_new(GTK_WINDOW(win),GTK_DIALOG_MODAL,GTK_MESSAGE_QUESTION,GTK_BUTTONS_OK_CANCEL,"%s",s);
+    GtkWidget *d=gtk_message_dialog_new(GTK_WINDOW(win),GTK_DIALOG_MODAL,GTK_MESSAGE_QUESTION,GTK_BUTTONS_NONE,"%s",s);
+    gtk_window_set_title(GTK_WINDOW(d),"Confirm action");
+    gtk_dialog_add_button(GTK_DIALOG(d),"_Cancel",GTK_RESPONSE_CANCEL);
+    gtk_dialog_add_button(GTK_DIALOG(d),"_Proceed",GTK_RESPONSE_OK);
+    gtk_dialog_set_default_response(GTK_DIALOG(d),GTK_RESPONSE_CANCEL);
     gboolean ok=gtk_dialog_run(GTK_DIALOG(d))==GTK_RESPONSE_OK;gtk_widget_destroy(d);return ok;
 }
 static void list_records(const char *key) {
     gsize n=0;char **list=g_key_file_get_string_list(records,"Browser",key,&n,NULL);
     GtkWidget *d=gtk_dialog_new_with_buttons(key,GTK_WINDOW(win),GTK_DIALOG_MODAL,"Cancel",GTK_RESPONSE_CANCEL,"Open",GTK_RESPONSE_ACCEPT,NULL);
     gtk_window_set_default_size(GTK_WINDOW(d),440,460);
+    gtk_dialog_add_button(GTK_DIALOG(d),"Remove",1);
     gtk_style_context_add_class(gtk_widget_get_style_context(d),"kw-dialog");
     GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL),*box=gtk_list_box_new();
     for(gsize i=0;i<n;i++){
@@ -484,10 +494,17 @@ static void list_records(const char *key) {
     gtk_container_add(GTK_CONTAINER(scroll),box);
     gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(d))),scroll,TRUE,TRUE,0);
     gtk_widget_show_all(d);
-    if(gtk_dialog_run(GTK_DIALOG(d))==GTK_RESPONSE_ACCEPT){
-        GtkListBoxRow *row=gtk_list_box_get_selected_row(GTK_LIST_BOX(box));
-        int i=row?gtk_list_box_row_get_index(row):-1;
-        if(i>=0 && (gsize)i<n && web_uri(list[i]))navigate(list[i]);
+    int response=gtk_dialog_run(GTK_DIALOG(d));
+    GtkListBoxRow *row=gtk_list_box_get_selected_row(GTK_LIST_BOX(box));
+    int i=row?gtk_list_box_row_get_index(row):-1;
+    if(i>=0 && (gsize)i<n){
+        if(response==GTK_RESPONSE_ACCEPT && web_uri(list[i]))navigate(list[i]);
+        else if(response==1 && confirm("Remove the selected entry?")){
+            GPtrArray *next=g_ptr_array_new();
+            for(gsize j=0;j<n;j++)if(j!=(gsize)i)g_ptr_array_add(next,list[j]);
+            g_key_file_set_string_list(records,"Browser",key,(const char *const *)next->pdata,next->len);
+            save_records();g_ptr_array_unref(next);
+        }
     }
     gtk_widget_destroy(d);g_strfreev(list);
 }
@@ -522,6 +539,8 @@ static void command(GtkWidget *w,gpointer data) {
     else if(!strcmp(cmd,"permissions"))show_permissions();
     else if(!strcmp(cmd,"clear-data"))clear_data();
     else if(!strcmp(cmd,"save-page"))save_page();
+    else if(!strcmp(cmd,"reader"))show_reader();
+    else if(!strcmp(cmd,"search-edit"))edit_search();
     else if(!strcmp(cmd,"downloads"))show_downloads();
     else if(!strcmp(cmd,"reopen"))reopen_closed();
     else if(!strcmp(cmd,"private"))new_tab_full("about:blank",NULL,TRUE);
@@ -537,7 +556,11 @@ static void command(GtkWidget *w,gpointer data) {
         if(new_tab("about:blank",NULL)){gtk_widget_grab_focus(address);gtk_editable_select_region(GTK_EDITABLE(address),0,-1);}
     }else if(!strcmp(cmd,"close")){if(!downloads || confirm("Downloads are running. Close tab anyway?"))request_close(active());}
     else if(!strcmp(cmd,"History")||!strcmp(cmd,"Bookmarks"))list_records(cmd);
-    else if(!strcmp(cmd,"bookmark")){if(t && web_uri(t->uri)){remember("Bookmarks",t->uri);msg("Bookmark saved.");}}
+    else if(!strcmp(cmd,"bookmark")){
+        if(t && web_uri(t->uri) && (!t->private_tab || confirm("Save this private tab URL to permanent bookmarks?"))){
+            remember("Bookmarks",t->uri);msg("Bookmark saved.");
+        }
+    }
     else if(!strcmp(cmd,"motion")){
         set_motion(!reduce_motion);
     }else if(!strcmp(cmd,"eink")){
@@ -593,6 +616,7 @@ static gboolean destination(WebKitDownload *d,const char *name,gpointer p){
 }
 static void dl_finished(WebKitDownload *d,gpointer p){
     (void)p;if(downloads)downloads--;
+    g_object_set_data(G_OBJECT(d),"kw-finished",GINT_TO_POINTER(1));
     if(win && !g_object_get_data(G_OBJECT(d),"failed"))msg("Download finished.");
 }
 static void dl_failed(WebKitDownload *d,GError *e,gpointer p){
@@ -600,6 +624,10 @@ static void dl_failed(WebKitDownload *d,GError *e,gpointer p){
 }
 static void dl_start(WebKitWebContext *c,WebKitDownload *d,gpointer p){
     (void)c;(void)p;downloads++;
+    g_ptr_array_add(download_items,g_object_ref(d));
+    for(guint i=0;download_items->len>64 && i<download_items->len;i++){
+        if(g_object_get_data(G_OBJECT(g_ptr_array_index(download_items,i)),"kw-finished")){g_ptr_array_remove_index(download_items,i);break;}
+    }
     g_signal_connect(d,"decide-destination",G_CALLBACK(destination),NULL);
     g_signal_connect(d,"finished",G_CALLBACK(dl_finished),NULL);
     g_signal_connect(d,"failed",G_CALLBACK(dl_failed),NULL);
@@ -645,8 +673,10 @@ static void startup(GApplication *a,gpointer p){
     char *cache=g_build_filename(g_get_user_cache_dir(),"kaarne-web",NULL);
     if(g_mkdir_with_parents(dir,0700)||g_mkdir_with_parents(cache,0700))g_error("Cannot create browser profile");
     records=g_key_file_new();record_path=g_build_filename(dir,"records.ini",NULL);
+    download_items=g_ptr_array_new_with_free_func(g_object_unref);
     session_path=g_build_filename(dir,"session.ini",NULL);
     g_key_file_load_from_file(records,record_path,G_KEY_FILE_NONE,NULL);
+    search_engine=CLAMP(g_key_file_get_integer(records,"Settings","SearchEngine",NULL),0,(int)G_N_ELEMENTS(search_prefixes)-1);
     long pages=sysconf(_SC_PHYS_PAGES), page_size=sysconf(_SC_PAGESIZE);
     low_memory=pages>0 && page_size>0 && (guint64)pages*(guint64)page_size<=512ULL*1024*1024;
     max_live=low_memory?2:8;
@@ -718,5 +748,6 @@ int main(int argc,char **argv){
     if(session_timer)g_source_remove(session_timer);
     if(pressure_timer)g_source_remove(pressure_timer);
     g_object_unref(app);if(context)g_object_unref(context);if(records)g_key_file_unref(records);
+    if(download_items)g_ptr_array_unref(download_items);
     filters_cleanup();g_queue_clear_full(&recently_closed,g_free);g_free(session_path);g_free(record_path);g_free(home_uri);return rc;
 }

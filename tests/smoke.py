@@ -56,8 +56,47 @@ def run(browser, url, title, env):
                 subprocess.run(['xdotool','key','ctrl+q'],check=True,timeout=5)
                 if url:
                     # The browser explicitly confirms quitting loaded tabs.
-                    time.sleep(.5)
-                    subprocess.run(['xdotool','key','Return'],check=True,timeout=5)
+                    dialog = subprocess.check_output(['xdotool','search','--sync','--onlyvisible','--name','^Confirm action
+                if proc.wait(timeout=20) != 0:
+                    raise RuntimeError('graceful browser shutdown failed')
+                return
+            time.sleep(.25)
+        raise RuntimeError(f'timed out waiting for {title}')
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+def main():
+    if os.geteuid() == 0 or not os.environ.get('DISPLAY'):
+        raise SystemExit('Run as a regular user in an X11 session')
+    browser = str(Path(sys.argv[1]).resolve()) if len(sys.argv) > 1 else '/usr/bin/kaarne-web'
+    with tempfile.TemporaryDirectory(prefix='kaarne-smoke-') as directory:
+        env = dict(os.environ, XDG_DATA_HOME=directory+'/data',
+                   XDG_CACHE_HOME=directory+'/cache', GDK_BACKEND='x11')
+        # Use an isolated D-Bus session so no existing browser is activated.
+        with http.server.ThreadingHTTPServer(('127.0.0.1',0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            url = f'http://127.0.0.1:{server.server_port}'
+            try:
+                run(browser,None,'^New tab$',env)
+                run(browser,url+'/first','KW_RENDER_OK',env)
+                run(browser,url+'/repeat','KW_PROFILE_OK',env)
+            finally:
+                server.shutdown()
+                thread.join()
+    print('HTML, JavaScript, WebAssembly, cookies and localStorage: PASS')
+
+if __name__ == '__main__':
+    main()
+],text=True,timeout=10).splitlines()[0]
+                    subprocess.run(['xdotool','windowfocus','--sync',dialog],check=True,timeout=5)
+                    subprocess.run(['xdotool','key','alt+p'],check=True,timeout=5)
                 if proc.wait(timeout=20) != 0:
                     raise RuntimeError('graceful browser shutdown failed')
                 return

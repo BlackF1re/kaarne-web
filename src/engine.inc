@@ -92,6 +92,10 @@ static __typeof__(&webkit_web_view_try_close) kw_webkit_web_view_try_close;
 static __typeof__(&webkit_website_data_manager_clear) kw_webkit_website_data_manager_clear;
 static __typeof__(&webkit_website_data_manager_clear_finish) kw_webkit_website_data_manager_clear_finish;
 static __typeof__(&webkit_website_data_manager_new) kw_webkit_website_data_manager_new;
+static __typeof__(&webkit_download_get_destination) kw_webkit_download_get_destination;
+static __typeof__(&webkit_download_get_estimated_progress) kw_webkit_download_get_estimated_progress;
+static __typeof__(&webkit_web_view_evaluate_javascript_finish) kw_webkit_web_view_evaluate_javascript_finish;
+static __typeof__(&jsc_value_to_string) kw_jsc_value_to_string;
 static gboolean engine_load(void){
     static void *handle;
     if(handle)return TRUE;
@@ -281,6 +285,14 @@ static gboolean engine_load(void){
     if(!kw_webkit_website_data_manager_clear_finish){g_printerr("Missing WebKitGTK API: webkit_website_data_manager_clear_finish\n");goto fail;}
     kw_webkit_website_data_manager_new=(__typeof__(kw_webkit_website_data_manager_new))dlsym(handle,"webkit_website_data_manager_new");
     if(!kw_webkit_website_data_manager_new){g_printerr("Missing WebKitGTK API: webkit_website_data_manager_new\n");goto fail;}
+    kw_webkit_download_get_destination=(__typeof__(kw_webkit_download_get_destination))dlsym(handle,"webkit_download_get_destination");
+    if(!kw_webkit_download_get_destination){g_printerr("Missing WebKitGTK API: webkit_download_get_destination\n");goto fail;}
+    kw_webkit_download_get_estimated_progress=(__typeof__(kw_webkit_download_get_estimated_progress))dlsym(handle,"webkit_download_get_estimated_progress");
+    if(!kw_webkit_download_get_estimated_progress){g_printerr("Missing WebKitGTK API: webkit_download_get_estimated_progress\n");goto fail;}
+    kw_webkit_web_view_evaluate_javascript_finish=(__typeof__(kw_webkit_web_view_evaluate_javascript_finish))dlsym(handle,"webkit_web_view_evaluate_javascript_finish");
+    if(!kw_webkit_web_view_evaluate_javascript_finish){g_printerr("Missing WebKitGTK API: webkit_web_view_evaluate_javascript_finish\n");goto fail;}
+    kw_jsc_value_to_string=(__typeof__(kw_jsc_value_to_string))dlsym(handle,"jsc_value_to_string");
+    if(!kw_jsc_value_to_string){g_printerr("Missing WebKitGTK API: jsc_value_to_string\n");goto fail;}
     return TRUE;
 fail:
     dlclose(handle);handle=NULL;return FALSE;
@@ -395,3 +407,11 @@ fail:
 #define WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(v) (G_TYPE_CHECK_INSTANCE_TYPE((v),webkit_user_media_permission_request_get_type()))
 #undef WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST
 #define WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(v) (G_TYPE_CHECK_INSTANCE_TYPE((v),webkit_notification_permission_request_get_type()))
+
+#define webkit_download_get_destination kw_webkit_download_get_destination
+
+#define webkit_download_get_estimated_progress kw_webkit_download_get_estimated_progress
+
+#define webkit_web_view_evaluate_javascript_finish kw_webkit_web_view_evaluate_javascript_finish
+
+#define jsc_value_to_string kw_jsc_value_to_string
