@@ -271,7 +271,13 @@ static void close_tab(Tab *t) {
     if(!t)return;
     if(t->view)g_signal_handlers_disconnect_by_data(t->view,t);
     int i=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),t->page);
-    if(i>=0)gtk_notebook_remove_page(GTK_NOTEBOOK(tabs),i);
+    if(i>=0){
+        /* The tab picker can hold a reference to the page. Destroy the view now. */
+        g_object_ref(t->page);
+        GtkWidget *page=t->page;
+        gtk_notebook_remove_page(GTK_NOTEBOOK(tabs),i);
+        gtk_widget_destroy(page);g_object_unref(page);
+    }
     if(!count())new_tab("about:blank",NULL);
     update_count();
 }

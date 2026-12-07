@@ -179,7 +179,7 @@ static void show_tabs(void){
         style(meta,"kw-meta");gtk_label_set_xalign(GTK_LABEL(meta),0);
         gtk_box_pack_start(GTK_BOX(labels),l,FALSE,FALSE,0);gtk_box_pack_start(GTK_BOX(labels),meta,FALSE,FALSE,0);
         gtk_container_add(GTK_CONTAINER(b),labels);
-        g_signal_connect_data(b,"clicked",G_CALLBACK(select_tab),g_object_ref(t->page),(GClosureNotify)NULL,0);
+        g_signal_connect(b,"clicked",G_CALLBACK(select_tab),g_object_ref(t->page));
         g_object_set_data_full(G_OBJECT(b),"page-ref",t->page,g_object_unref);
         gtk_box_pack_start(GTK_BOX(row),b,TRUE,TRUE,0);
         GtkWidget *close=tool("close","Close tab",NULL);
@@ -205,8 +205,14 @@ static void toggle_motion(GtkToggleButton *b,gpointer p){(void)p;set_motion(gtk_
 static void show_settings(void){
     GtkWidget *d=gtk_dialog_new_with_buttons("Settings",GTK_WINDOW(win),GTK_DIALOG_MODAL,"Close",GTK_RESPONSE_CLOSE,NULL);
     style(d,"kw-dialog");gtk_window_set_default_size(GTK_WINDOW(d),440,420);
-    GtkWidget *box=gtk_dialog_get_content_area(GTK_DIALOG(d));
-    gtk_box_set_spacing(GTK_BOX(box),8);gtk_container_set_border_width(GTK_CONTAINER(box),24);
+    GtkWidget *content=gtk_dialog_get_content_area(GTK_DIALOG(d));
+    GtkWidget *sc=gtk_scrolled_window_new(NULL,NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(sc),CLAMP(gtk_widget_get_allocated_height(win)-150,120,660));
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(sc),TRUE);
+    gtk_box_pack_start(GTK_BOX(content),sc,TRUE,TRUE,0);
+    GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
+    gtk_container_set_border_width(GTK_CONTAINER(box),24);gtk_container_add(GTK_CONTAINER(sc),box);
     gtk_box_pack_start(GTK_BOX(box),heading("Display"),FALSE,FALSE,0);
     GtkWidget *e=gtk_check_button_new_with_label("E Ink mode");
     GtkWidget *m=gtk_check_button_new_with_label("Reduce page animations");
