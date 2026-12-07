@@ -139,6 +139,11 @@ static void show_menu(void){
     panel_row(body,"up","Page up","page-up");divider(body);
     panel_row(body,"down","Page down","page-down");divider(body);
     panel_row(body,"settings","Page options","content");divider(body);
+    panel_row(body,"history","Downloads","downloads");divider(body);
+    panel_row(body,"history","Recently closed","reopen");divider(body);
+    panel_row(body,"settings","Connection and permissions","site-info");divider(body);
+    panel_row(body,"settings","Save page","save-page");divider(body);
+    panel_row(body,"settings","Fullscreen","fullscreen");divider(body);
     panel_row(body,"settings","Settings","settings");
     gtk_widget_show_all(menu_popover);gtk_popover_popup(GTK_POPOVER(menu_popover));
 }
@@ -155,7 +160,7 @@ static void close_from_list(GtkWidget *w,gpointer data){
     (void)w;GtkWidget *page=data;
     if(downloads && !confirm("Downloads are running. Close tab anyway?"))return;
     int i=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);
-    if(i>=0){gtk_popover_popdown(GTK_POPOVER(tabs_popover));close_tab(tab_at(i));}
+    if(i>=0){gtk_popover_popdown(GTK_POPOVER(tabs_popover));request_close(tab_at(i));}
 }
 static void show_tabs(void){
     clear_panel(tabs_popover);
@@ -167,6 +172,9 @@ static void show_tabs(void){
     g_signal_connect(add,"clicked",G_CALLBACK(pop_command),"new");
     gtk_box_pack_end(GTK_BOX(top),add,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(root),top,FALSE,FALSE,0);
+    GtkWidget *priv=gtk_button_new_with_label("New private tab");style(priv,"kw-control");
+    gtk_widget_set_size_request(priv,-1,64);g_signal_connect(priv,"clicked",G_CALLBACK(pop_command),"private");
+    gtk_box_pack_start(GTK_BOX(root),priv,FALSE,FALSE,0);
     GtkWidget *body=scroll_panel(root,panel_height());
     for(int i=0;i<count();i++){
         Tab *t=tab_at(i);GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
@@ -176,7 +184,7 @@ static void show_tabs(void){
         const char *title=t->title?t->title:(t->uri && strcmp(t->uri,"about:blank")?t->uri:"New tab");
         GtkWidget *l=gtk_label_new(title);gtk_label_set_xalign(GTK_LABEL(l),0);
         gtk_label_set_max_width_chars(GTK_LABEL(l),22);gtk_label_set_ellipsize(GTK_LABEL(l),PANGO_ELLIPSIZE_END);
-        GtkWidget *meta=gtk_label_new(t->pinned?"Keep loaded":t->view?(t==active()?"Current tab":"Loaded"):(t->session || web_uri(t->uri)?"Unloaded":"New tab"));
+        GtkWidget *meta=gtk_label_new(t->private_tab?"Private":t->pinned?"Keep loaded":t->view?(t==active()?"Current tab":"Loaded"):(t->session || web_uri(t->uri)?"Unloaded":"New tab"));
         style(meta,"kw-meta");gtk_label_set_xalign(GTK_LABEL(meta),0);
         gtk_box_pack_start(GTK_BOX(labels),l,FALSE,FALSE,0);gtk_box_pack_start(GTK_BOX(labels),meta,FALSE,FALSE,0);
         gtk_container_add(GTK_CONTAINER(b),labels);
@@ -233,7 +241,9 @@ static void show_settings(void){
     GtkWidget *meta=gtk_label_new(s);g_free(s);style(meta,"kw-meta");gtk_label_set_xalign(GTK_LABEL(meta),0);
     gtk_box_pack_start(GTK_BOX(box),meta,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),text_button("Unload background tabs","unload"),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(box),text_button("Memory and session","memory"),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),text_button("Clear history","clear-history"),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(box),text_button("Clear website data","clear-data"),FALSE,FALSE,0);
     gtk_widget_show_all(d);gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);
 }
 static void edit_home(void){
@@ -300,7 +310,7 @@ static void show_content(gboolean defaults){
         else{
             int index=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);
             if(index>=0){
-                t=tab_at(index);t->pinned=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(pin));
+                t=tab_at(index);t->pinned=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(pin));schedule_session();
                 if(t->content!=next){
                     t->content=next;
                     if(t->view){apply_content(t);webkit_web_view_reload(t->view);}
