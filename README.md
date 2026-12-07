@@ -7,7 +7,7 @@ Lightweight native Linux browser based on GTK 3 and WebKitGTK 4.1. Designed for 
 - Modern web rendering, JavaScript, WebAssembly, HTTPS, persistent cookies and site storage.
 - Tabs, history, bookmarks, downloads, page search and zoom.
 - Explicit background tab unloading with navigation-state restoration.
-- Optional E Ink mode with software rendering, immediate scrolling and touch-sized controls.
+- Compact top toolbar, on-demand tab list and E Ink mode with software rendering and immediate scrolling.
 - Configurable live tab limit; two on systems with up to 512 MiB RAM by default.
 
 ## Build
