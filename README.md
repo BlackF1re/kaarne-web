@@ -34,6 +34,10 @@ The generic build is device-independent. The Cortex-A8 profile uses Thumb-2, NEO
 
 Run `kaarne-web [URL]` as a regular desktop user. Menu contains website options, display, memory, session and privacy settings. The mobile preference is a User-Agent hint. Set `KAARNE_WEB_LIVE_TABS` to override the live-view limit (1–128). Automatic unloading is opt-in and can lose live page state.
 
+## Engine development
+
+The experimental WPE comparison and migration are documented in [docs/wpe.md](docs/wpe.md). The GTK implementation remains the production candidate until device qualification.
+
 ## Status
 
 Development version; see [testing](docs/testing.md) for measured memory, limitations and device acceptance.

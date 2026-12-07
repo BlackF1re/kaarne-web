@@ -1,0 +1,79 @@
+name: Engine comparison
+on:
+  pull_request:
+    paths: ['experiments/**','tests/engine_bench.py','.github/workflows/engines.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [trixie, sid]
+        arch: [amd64, armhf]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.arch == 'armhf'
+        with:
+          platforms: arm
+      - name: Build engine harnesses
+        env:
+          SUITE: ${{ matrix.suite }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p out
+          platform=linux/amd64
+          if [ "$ARCH" = armhf ]; then platform=linux/arm/v7; fi
+          docker run --rm --platform "$platform" -e SUITE -v "$PWD:/src:ro" -v "$PWD/out:/out" "debian:$SUITE" sh -ec '
+            apt-get update
+            apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libwpewebkit-2.0-dev
+            if [ "$SUITE" = trixie ]; then apt-get install -y --no-install-recommends libwpebackend-fdo-1.0-dev libwpe-1.0-dev libwayland-dev; target=legacy; else target=wpe; fi
+            cd /src
+            make -f experiments/Makefile OUT=/out gtk "$target"
+            dpkg-query -W libwpewebkit-2.0-1 libwebkit2gtk-4.1-0 > /out/versions.txt
+            readelf -h /out/probe-gtk
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-probe-${{ matrix.suite }}-${{ matrix.arch }}
+          path: out/
+          if-no-files-found: error
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [trixie, sid]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run loopback fixtures in disposable Debian environment
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          mkdir -p results
+          # Outer Docker policy permits nested namespaces; WebKit sandbox remains enabled.
+          # No privileged mode, device mounts, credentials or external browsing.
+          docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            -e SUITE -v "$PWD:/src:ro" -v "$PWD/results:/results" "debian:$SUITE" sh -ec '
+              apt-get update
+              apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libwpewebkit-2.0-dev python3 xvfb xauth dbus-daemon bubblewrap fonts-dejavu-core libgl1-mesa-dri
+              if [ "$SUITE" = trixie ]; then apt-get install -y --no-install-recommends libwpebackend-fdo-1.0-dev libwpe-1.0-dev libwayland-dev; target=legacy; bin=probe-wpe-legacy; else target=wpe; bin=probe-wpe; fi
+              cd /src
+              make -f experiments/Makefile OUT=/tmp/probes gtk "$target"
+              useradd -m tester
+              install -d -m700 -o tester -g tester /tmp/xdg-runtime
+              chown tester:tester /results
+              runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime bwrap --unshare-user --uid 0 --gid 0 --ro-bind / / /bin/true
+              runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime WPE_PLATFORM=headless dbus-run-session -- xvfb-run -a -s "-screen 0 758x944x24" python3 /src/tests/engine_bench.py /tmp/probes/probe-gtk "/tmp/probes/$bin" > /results/measurements.jsonl
+            '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: comparison-${{ matrix.suite }}-amd64
+          path: results/
+          if-no-files-found: warn
