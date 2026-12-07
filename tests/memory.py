@@ -34,10 +34,15 @@ def snapshot(root):
         try:
             name = (path/'comm').read_text().strip()
             data = {}
-            for line in (path/'smaps_rollup').read_text().splitlines():
+            # Old kernels may expose smaps but not smaps_rollup.
+            try:
+                raw = (path/'smaps_rollup').read_text()
+            except FileNotFoundError:
+                raw = (path/'smaps').read_text()
+            for line in raw.splitlines():
                 key, _, value = line.partition(':')
                 if key in totals:
-                    data[key] = int(value.split()[0])
+                    data[key] = data.get(key, 0) + int(value.split()[0])
             if 'Pss' not in data:
                 raise OSError('missing Pss')
             for key in totals:

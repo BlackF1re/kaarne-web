@@ -38,3 +38,11 @@ Prefer SHM, one retained presentation buffer, damage/region coalescing, no scree
 Build in a dedicated builder with the target sysroot, not on a 256 MiB reader. Verify the release checksum, record dependencies/configuration, preserve sandbox, JIT, TLS and web APIs. Compare upstream default allocator vs mimalloc if available, default vs size optimization, software vs accelerated compositor and tile/cache tuning one change at a time. Cortex-A8 hard-float NEON flags must be validated against ARM/JIT code generation; do not force Thumb or LTO globally without tests. Do not strip feature support to claim full functionality.
 
 experiments/build-wpe.sh is an untested source-build recipe. It configures/builds a pinned upstream release and never installs it. Install upstream build dependencies first; supply the target toolchain/sysroot as additional CMake arguments. Use packaging and security update automation before production.
+
+## Stock firmware measurement
+
+```sh
+sh experiments/memory-snapshot.sh BROWSER_PID 15 1 > stock.tsv
+```
+
+This read-only POSIX shell sampler does not require Python, and falls back from smaps_rollup to smaps. For each sample, sum the process PSS column (KiB) only if there are no missing processes. Columns: process, PID, comm, PSS, RSS, Private_Dirty, SwapPss (NA if unavailable), user CPU ticks, system CPU ticks. System RAM, PSI and zram counters are separate. Old kernels may not expose MemAvailable, SwapPss or PSI. Do not equate MemFree with available memory. Verify helper processes are descendants; separately capture any reparented or shared renderer, without double counting. Use the same trusted local HTTP pages, viewport and idle intervals for Chromium and WPE. Never sign in to an obsolete browser for this experiment.
