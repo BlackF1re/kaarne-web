@@ -26,3 +26,11 @@ No hardware qualification has been completed. Extensions, password management, p
 ## Content and tab policy
 
 New tabs inherit the global content policy (mobile UA, scripts/images/media enabled and autoplay blocked by default). Page options affect the current tab; applying changes reloads the page. A mobile UA is a request hint, not a guarantee of mobile markup or viewport emulation. Engine/build limitations, site behavior and media codecs still apply. Blank tabs use GTK only, with lazy WebKit context creation. When a page needs a slot, the least recently used eligible background view can be unloaded only after explicit confirmation. Pinned tabs, loading tabs, active capture/audio and downloads are excluded. Session history, layout zoom and (where supported) visual magnification are retained in memory; live JavaScript, unsaved forms and exact scroll position are not guaranteed. Native pinch behavior is supplied by WebKit and requires physical testing. Never disable the sandbox or TLS validation.
+
+## Memory sampling
+
+```sh
+python3 tests/memory.py PID --seconds 10 --label 'one page'
+```
+
+Use the browser PID (not a terminal or launcher). Repeat with native start page, one site, two sites, after unloading one, and after restoring it. The script samples the process tree and reports PSS, SwapPss, private dirty memory and system MemAvailable; incomplete samples are marked. Peak is the maximum sampled value, not an allocator high-water mark. The Ubuntu amd64 runtime CI smoke test records native start and local-page PSS. It is not representative of Cortex-A8, the physical E Ink display, or arbitrary websites. The sandbox remains enabled; a runner namespace failure is a test failure, not a reason to turn it off.

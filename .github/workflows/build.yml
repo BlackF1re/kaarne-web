@@ -53,3 +53,25 @@ jobs:
           name: kaarne-web-${{ matrix.name }}
           path: dist/
           if-no-files-found: error
+
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth xdotool dbus-daemon bubblewrap
+      - name: Render local fixture and measure process PSS
+        run: |
+          make test
+          mkdir -p runtime-results
+          set -o pipefail
+          dbus-run-session -- xvfb-run -a -s '-screen 0 758x1024x24' python3 tests/smoke.py build/generic/kaarne-web | tee runtime-results/smoke.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-amd64
+          path: runtime-results/
+          if-no-files-found: warn

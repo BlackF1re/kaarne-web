@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+from memory import sample
 
 HTML = b"""<!doctype html><meta charset="utf-8"><title>Loading</title>
 <style>body{font:20px sans-serif}main{display:grid;color:black}</style>
@@ -15,6 +16,7 @@ HTML = b"""<!doctype html><meta charset="utf-8"><title>Loading</title>
 <script>
 (async () => {
  const repeat = location.pathname === '/repeat';
+ if (!navigator.userAgent.includes("Mobile")) throw Error("mobile UA missing");
  const stored = localStorage.getItem('kaarne-test') === 'ok';
  const cookie = document.cookie.includes('kaarne-test=ok');
  const wasm = await WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0]));
@@ -37,7 +39,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 def run(browser, url, title, env):
-    proc = subprocess.Popen([browser, url], env=env)
+    proc = subprocess.Popen([browser] + ([url] if url else []), env=env)
     try:
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
@@ -49,6 +51,7 @@ def run(browser, url, title, env):
                 wid = found.stdout.splitlines()[0]
                 # Allow the engine to commit persistent data before graceful exit.
                 time.sleep(2)
+                sample(proc.pid, title, 5)
                 subprocess.run(['xdotool','windowfocus','--sync',wid],check=True,timeout=5)
                 subprocess.run(['xdotool','key','ctrl+q'],check=True,timeout=5)
                 if proc.wait(timeout=20) != 0:
@@ -78,6 +81,16 @@ def main():
             thread.start()
             url = f'http://127.0.0.1:{server.server_port}'
             try:
+                run(browser,None,'^New tab
+                run(browser,url+'/repeat','KW_PROFILE_OK',env)
+            finally:
+                server.shutdown()
+                thread.join()
+    print('HTML, JavaScript, WebAssembly, cookies and localStorage: PASS')
+
+if __name__ == '__main__':
+    main()
+,env)
                 run(browser,url+'/first','KW_RENDER_OK',env)
                 run(browser,url+'/repeat','KW_PROFILE_OK',env)
             finally:
