@@ -1,0 +1,15 @@
+# Local-fixture test environment only; never install sid into a Debian stable reader.
+FROM debian:sid
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libwpewebkit-2.0-dev \
+    python3 xvfb xauth dbus-daemon bubblewrap fonts-dejavu-core libgl1-mesa-dri \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY experiments/engine-probe.c experiments/wpe-x11.inc experiments/Makefile /src/experiments/
+COPY tests/engine_bench.py tests/memory.py /src/tests/
+RUN make -f experiments/Makefile OUT=/opt/probes gtk wpe-x11 \
+    && useradd -m tester \
+    && install -d -m700 -o tester -g tester /tmp/xdg-runtime
+ENV XDG_RUNTIME_DIR=/tmp/xdg-runtime WPE_PLATFORM=headless
+USER tester
+ENTRYPOINT ["dbus-run-session","--","xvfb-run","-a","-s","-screen 0 758x944x24","python3","/src/tests/engine_bench.py"]

@@ -1,0 +1,48 @@
+name: Constrained memory
+on:
+  pull_request:
+    paths: ['experiments/**','tests/engine_bench.py','tests/memory.py','.github/workflows/budget.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  budget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [gtk, wpe-x11]
+        memory: [192, 256, 384]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated test image without a memory cap
+        run: docker build -f experiments/Dockerfile.budget -t kw-budget .
+      - name: Permit nested user namespaces in disposable CI container
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile kaarne-ci-container flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/kaarne-ci-container
+          sudo apparmor_parser -r /etc/apparmor.d/kaarne-ci-container
+      - name: Test one CPU and fixed RAM budget
+        env:
+          ENGINE: ${{ matrix.engine }}
+          MEMORY: ${{ matrix.memory }}
+        run: |
+          mkdir -p results
+          # Budget includes GTK/Xvfb, D-Bus, Python, engine and charged page cache.
+          # No swap: a deterministic stress test, not a replica of the reader.
+          # Sandbox stays enabled. Only the trusted loopback fixture is opened.
+          opts=(--security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined)
+          set +e
+          docker run --name kw-budget-test --memory="${MEMORY}m" --memory-swap="${MEMORY}m" --cpus=1 "${opts[@]}" \
+            kw-budget --profile compact --variant raster-mesa --seconds 5 --fixtures split "/opt/probes/probe-$ENGINE" 2>&1 | tee results/output.log
+          rc=${PIPESTATUS[0]}
+          docker inspect --format '{{json .State}}' kw-budget-test > results/container-state.json
+          docker rm -f kw-budget-test
+          printf '%s\n' "$rc" > results/exit-code.txt
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: budget-${{ matrix.engine }}-${{ matrix.memory }}m
+          path: results/
+          if-no-files-found: warn

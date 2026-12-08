@@ -65,3 +65,10 @@ Sampling is now approximately 50 ms during load, includes the ready sample, and 
 `KAARNE_WEB_RENDER_PROFILE=single-worker` opts into single-worker Skia, Mesa and CPU rendering in the actual GTK application before engine load. `KAARNE_WEB_SOFTWARE_CANVAS=1` requests software Canvas if exposed. These are experimental overrides, not defaults or validated production settings. No automatic GPU forcing on general desktop systems. The WPE X11 adapter compares SHM rows and queues one changed band instead of always copying/damaging the full frame; this trades memory reads for fewer copies and redraws. Test latency on the reader.
 
 Upstream 2.54 defaults to mimalloc on 32-bit ARM; avoid treating a redundant allocator change as an optimization. Sources: https://wpewebkit.org/blog/2026-09-16-wpewebkit-2.54.html and https://people.igalia.com/aperez/Documentation/wpe-webkit/environment-variables.html .
+
+
+## Constrained memory test
+
+The budget workflow compiles a separate Debian sid image without resource limits, then executes each engine with one CPU quota and a hard 192, 256 or 384 MiB cgroup limit, no swap. It records container termination, OOM events and cgroup accounting, separate from PSS. The limits include the test server, Xvfb, page cache and other container processes. They are not a physical-reader RAM model; a failure does not prove native ARMhf incompatibility. Conversely, a pass is not device certification. Tests use only local fixtures with WebKit sandbox enabled. The container settings are CI-only; do not use them to launch a production browser.
+
+`experiments/Dockerfile.budget` is a test image, not a deployable browser package. See [Constrained memory](https://github.com/BlackF1re/kaarne-web/actions/workflows/budget.yml).

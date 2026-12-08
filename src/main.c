@@ -250,7 +250,7 @@ static void apply_resource_features(WebKitSettings *settings,guint content){
     for(gsize i=0;i<webkit_feature_list_get_length(list);i++){
         WebKitFeature *feature=webkit_feature_list_get(list,i);
         const char *id=webkit_feature_get_identifier(feature);
-        if(g_getenv("KAARNE_WEB_SOFTWARE_CANVAS") &&
+        if(!g_strcmp0(g_getenv("KAARNE_WEB_SOFTWARE_CANVAS"),"1") &&
            (!g_strcmp0(id,"CanvasUsesAcceleratedDrawing") || !g_strcmp0(id,"CanvasUsesAcceleratedDrawingEnabled")))
             webkit_settings_set_feature_enabled(settings,feature,FALSE);
         else if(!g_strcmp0(id,"ServiceWorkers") || !g_strcmp0(id,"ServiceWorkersEnabled"))
@@ -761,12 +761,6 @@ static void startup(GApplication *a,gpointer p){
 static gboolean ensure_context(void){
     if(context_timer){g_source_remove(context_timer);context_timer=0;}
     if(context)return TRUE;
-    const char *tune=g_getenv("KAARNE_WEB_RENDER_PROFILE");
-    if(tune && !strcmp(tune,"single-worker")){
-        g_setenv("WEBKIT_SKIA_ENABLE_CPU_RENDERING","1",FALSE);
-        g_setenv("WEBKIT_SKIA_CPU_PAINTING_THREADS","1",FALSE);
-        g_setenv("LP_NUM_THREADS","1",FALSE);
-    }
     if(!engine_load()){msg("WebKitGTK engine unavailable. Install a supported WebKitGTK 4.1 package.");return FALSE;}
     filters_init();
     char *dir=g_build_filename(g_get_user_data_dir(),"kaarne-web",NULL);
@@ -816,6 +810,12 @@ int main(int argc,char **argv){
     if(argc==2 && !strcmp(argv[1],"--version")){if(!engine_load())return 1;g_print("Kaarne Web 0.1.0 (WebKit %u.%u.%u)\n",webkit_get_major_version(),webkit_get_minor_version(),webkit_get_micro_version());return 0;}
     if(geteuid()==0){g_printerr("Run as the desktop user, not root.\n");return 1;}
     umask(077);
+    const char *tune=g_getenv("KAARNE_WEB_RENDER_PROFILE");
+    if(tune && !strcmp(tune,"single-worker")){
+        g_setenv("WEBKIT_SKIA_ENABLE_CPU_RENDERING","1",FALSE);
+        g_setenv("WEBKIT_SKIA_CPU_PAINTING_THREADS","1",FALSE);
+        g_setenv("LP_NUM_THREADS","1",FALSE);
+    }
     app=gtk_application_new("io.github.blackf1re.KaarneWeb",G_APPLICATION_HANDLES_COMMAND_LINE);
     g_signal_connect(app,"startup",G_CALLBACK(startup),NULL);g_signal_connect(app,"command-line",G_CALLBACK(launch),NULL);
     int rc=g_application_run(G_APPLICATION(app),argc,argv);

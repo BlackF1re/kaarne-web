@@ -54,7 +54,18 @@ VARIANTS={
     "combined":{"WEBKIT_SKIA_CPU_PAINTING_THREADS":"1","LP_NUM_THREADS":"1","KAARNE_PROBE_SOFTWARE_CANVAS":"1"},
     "raster-mesa":{"WEBKIT_SKIA_CPU_PAINTING_THREADS":"1","LP_NUM_THREADS":"1"},
 }
+def cgroup_state():
+    # Docker's cgroup namespace presents the job's cgroup at this root.
+    root=Path('/sys/fs/cgroup')
+    result={}
+    for name in ('memory.current','memory.peak','memory.max','memory.swap.current','memory.swap.max',
+                 'memory.events','memory.stat','memory.pressure','cpu.stat','cpu.max','cpu.pressure'):
+        try: result[name]=(root/name).read_text().strip()
+        except OSError: pass
+    return result
+
 def measure(binary,url,profile,width,height,seconds,label,variant,repeat):
+    before_cgroup=cgroup_state()
     with tempfile.TemporaryDirectory(prefix="kw-engine-") as directory:
         env=dict(os.environ,XDG_DATA_HOME=directory+"/data",XDG_CACHE_HOME=directory+"/cache",
                  XDG_CONFIG_HOME=directory+"/config",LIBGL_ALWAYS_SOFTWARE="1",
@@ -96,13 +107,14 @@ def measure(binary,url,profile,width,height,seconds,label,variant,repeat):
                 steady.append(snapshot(proc.pid));time.sleep(1)
             if proc.poll() is not None:raise RuntimeError("Engine exited while sampling")
             mappings=mapping_breakdown(proc.pid)
+            after_cgroup=cgroup_state()
             proc.send_signal(signal.SIGTERM)
             if proc.wait(timeout=15)!=0:raise RuntimeError("Engine shutdown failed")
             result={"label":label,"variant":variant,"repeat":repeat,"canvas":canvas,"env":VARIANTS[variant],"engine":engine,"ready":ready,"fixture":fixture,"mappings":mappings,
                 "median_steady_pss_kib":sorted(x["totals"]["Pss"] for x in steady)[len(steady)//2],
                 "steady_cpu_ticks_delta":sum(max(0,p["cpu_ticks"]-next((q["cpu_ticks"] for q in steady[0]["processes"] if q["pid"]==p["pid"]),p["cpu_ticks"])) for p in steady[-1]["processes"]),
                 "clock_ticks_per_second":os.sysconf("SC_CLK_TCK"),
-                "architecture":os.uname().machine,"last":steady[-1],
+                "architecture":os.uname().machine,"last":steady[-1],"cgroup_before":before_cgroup,"cgroup_after":after_cgroup,
                 "peak_load_pss_kib":max(x["totals"]["Pss"] for x in reports),
                 "peak_steady_pss_kib":max(x["totals"]["Pss"] for x in steady),
                 "complete":not any(x["unreadable_or_exited"] for x in steady),
@@ -138,7 +150,7 @@ def main():
                                 measure(binary,f"http://127.0.0.1:{server.server_port}{path}",profile,args.width,args.height,args.seconds,label,args.variant,repeat+1)
                             except (RuntimeError,OSError,subprocess.TimeoutExpired) as exc:
                                 failures+=1
-                                print(json.dumps({"label":label,"variant":args.variant,"repeat":repeat+1,"error":str(exc)}),flush=True)
+                                print(json.dumps({"label":label,"variant":args.variant,"repeat":repeat+1,"error":str(exc),"cgroup_after":cgroup_state()}),flush=True)
         finally:server.shutdown();t.join()
     if failures:raise SystemExit(1)
 if __name__=="__main__":main()

@@ -42,7 +42,8 @@ static gboolean kw_render(WPEView *view,WPEBuffer *buffer,const WPERectangle *da
        stride<(guint)width*4 || (gsize)height>size/stride){
         g_set_error_literal(error,WPE_VIEW_ERROR,WPE_VIEW_ERROR_RENDER_FAILED,"Invalid SHM frame");return FALSE;
     }
-    if(!v->surface || cairo_image_surface_get_width(v->surface)!=width || cairo_image_surface_get_height(v->surface)!=height){
+    gboolean new_surface=!v->surface || cairo_image_surface_get_width(v->surface)!=width || cairo_image_surface_get_height(v->surface)!=height;
+    if(new_surface){
         if(v->surface)cairo_surface_destroy(v->surface);
         v->surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,width,height);
     }
@@ -58,7 +59,7 @@ static gboolean kw_render(WPEView *view,WPEBuffer *buffer,const WPERectangle *da
     for(int y=0;y<height;y++){
         unsigned char *to=dst+(gsize)y*dst_stride;
         const unsigned char *from=src+(gsize)y*stride;
-        if(!memcmp(to,from,(gsize)width*4))continue;
+        if(!new_surface && !memcmp(to,from,(gsize)width*4))continue;
         memcpy(to,from,(gsize)width*4);
         if(first==height)first=y;
         last=y;
