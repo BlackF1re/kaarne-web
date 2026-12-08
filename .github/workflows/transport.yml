@@ -1,0 +1,37 @@
+name: Display transport comparison
+on:
+  pull_request:
+    paths: ['.github/workflows/transport.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build test image
+        run: docker build -f experiments/Dockerfile.budget -t kw-transport .
+      - name: Permit nested user namespaces in disposable CI container
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile kaarne-ci-container flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/kaarne-ci-container
+          sudo apparmor_parser -r /etc/apparmor.d/kaarne-ci-container
+      - name: Compare SHM and GDK OpenGL policies on the same runner
+        run: |
+          mkdir -p results
+          status=0
+          for variant in raster-mesa shm nogl; do
+            if ! docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined \
+              kw-transport --variant "$variant" --profile compact --fixtures transport --repeat 2 --seconds 5 /opt/probes/probe-gtk > "results/$variant.jsonl" 2> "results/$variant.stderr"; then
+              status=1
+            fi
+            cat "results/$variant.jsonl"
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transport-results
+          path: results/
+          if-no-files-found: warn

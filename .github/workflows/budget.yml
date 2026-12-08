@@ -1,4 +1,4 @@
-name: Constrained memory
+name: Constrained memory (software Canvas)
 on:
   pull_request:
     paths: ['experiments/**','tests/engine_bench.py','tests/memory.py','.github/workflows/budget.yml']
@@ -29,12 +29,12 @@ jobs:
         run: |
           mkdir -p results
           # Budget includes GTK/Xvfb, D-Bus, Python, engine and charged page cache.
-          # No swap: a deterministic stress test, not a replica of the reader.
+          # Software Canvas enabled, one CPU, no swap: a stress test, not a reader model.
           # Sandbox stays enabled. Only the trusted loopback fixture is opened.
           opts=(--security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined)
           set +e
           docker run --name kw-budget-test --memory="${MEMORY}m" --memory-swap="${MEMORY}m" --cpus=1 "${opts[@]}" \
-            kw-budget --profile compact --variant raster-mesa --seconds 5 --fixtures split "/opt/probes/probe-$ENGINE" 2>&1 | tee results/output.log
+            kw-budget --profile compact --variant combined --seconds 5 --fixtures split "/opt/probes/probe-$ENGINE" 2>&1 | tee results/output.log
           rc=${PIPESTATUS[0]}
           docker inspect --format '{{json .State}}' kw-budget-test > results/container-state.json
           docker rm -f kw-budget-test
@@ -43,6 +43,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: budget-${{ matrix.engine }}-${{ matrix.memory }}m
+          name: budget-combined-${{ matrix.engine }}-${{ matrix.memory }}m
           path: results/
           if-no-files-found: warn

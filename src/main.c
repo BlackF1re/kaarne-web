@@ -811,10 +811,11 @@ int main(int argc,char **argv){
     if(geteuid()==0){g_printerr("Run as the desktop user, not root.\n");return 1;}
     umask(077);
     const char *tune=g_getenv("KAARNE_WEB_RENDER_PROFILE");
-    if(tune && !strcmp(tune,"single-worker")){
+    if(tune && (!strcmp(tune,"single-worker") || !strcmp(tune,"single-worker-shm"))){
         g_setenv("WEBKIT_SKIA_ENABLE_CPU_RENDERING","1",FALSE);
         g_setenv("WEBKIT_SKIA_CPU_PAINTING_THREADS","1",FALSE);
         g_setenv("LP_NUM_THREADS","1",FALSE);
+        if(!strcmp(tune,"single-worker-shm"))g_setenv("WEBKIT_DMABUF_RENDERER_FORCE_SHM","1",FALSE);
     }
     app=gtk_application_new("io.github.blackf1re.KaarneWeb",G_APPLICATION_HANDLES_COMMAND_LINE);
     g_signal_connect(app,"startup",G_CALLBACK(startup),NULL);g_signal_connect(app,"command-line",G_CALLBACK(launch),NULL);

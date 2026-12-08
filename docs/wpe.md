@@ -72,3 +72,24 @@ Upstream 2.54 defaults to mimalloc on 32-bit ARM; avoid treating a redundant all
 The budget workflow compiles a separate Debian sid image without resource limits, then executes each engine with one CPU quota and a hard 192, 256 or 384 MiB cgroup limit, no swap. It records container termination, OOM events and cgroup accounting, separate from PSS. The limits include the test server, Xvfb, page cache and other container processes. They are not a physical-reader RAM model; a failure does not prove native ARMhf incompatibility. Conversely, a pass is not device certification. Tests use only local fixtures with WebKit sandbox enabled. The container settings are CI-only; do not use them to launch a production browser.
 
 `experiments/Dockerfile.budget` is a test image, not a deployable browser package. See [Constrained memory](https://github.com/BlackF1re/kaarne-web/actions/workflows/budget.yml).
+
+
+## Rendering results (Engine comparison #7)
+
+Compact profile, WebKit 2.54.4, amd64, two runs per configuration (mean of per-run median PSS in MiB). The figures are not native ARM measurements and variants ran on separate CI hosts.
+
+| Engine and variant | Simple | DOM | Canvas | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| GTK baseline | 267.9 | 263.0 | 264.1 | 279.5 |
+| GTK combined | 253.5 | 250.2 | 259.4 | 268.5 |
+| WPE X11 baseline | 288.5 | 320.2 | 417.6 | 447.7 |
+| WPE X11 software Canvas | 282.4 | 322.4 | 296.6 | 334.6 |
+| WPE X11 combined | 285.7 | 322.9 | 300.3 | 336.2 |
+
+[Run 7](https://github.com/BlackF1re/kaarne-web/actions/runs/48016700701). Software Canvas removes roughly 121 MiB on the WPE Canvas fixture and 113 MiB on the combined fixture, retaining JS/Wasm and correct Canvas pixels. Anonymous mapping PSS in the WPE web process on the Canvas fixture fell from approximately 193 MiB to 70 MiB (one run). This is evidence of a graphics-path problem, not an exact native heap attribution. Limiting Mesa workers reduced thread counts but did not show a consistent large PSS saving. GTK still leads in these runs.
+
+Initial no-swap cgroup test with raster+Mesa tuning (before software Canvas): WPE X11 at 256 MiB completed simple and DOM fixtures but recorded two OOM kills on Canvas and combined. At 384 MiB both engines completed all fixtures. Cgroup accounting and PSS are different: library pages can be charged outside the tested cgroup, so a PSS above the limit is possible. [Budget run 1](https://github.com/BlackF1re/kaarne-web/actions/runs/48017074940). The next budget workflow uses the combined variant, including software Canvas.
+
+GTK transport test compares raster+Mesa baseline, forced SHM transport, and GDK OpenGL disabled, on one runner. A distinct feature fixture checks fetch, workers, IndexedDB, localStorage, CSS Grid/Flex, SVG and reports WebGL capability and readback. WebGL unavailability is reported, not silently equated with success. No GL-disabling policy is enabled in the application. Opt-in `KAARNE_WEB_RENDER_PROFILE=single-worker-shm` requests SHM without disabling WebKit's renderer; compare before adopting it.
+
+The legacy probe now explicitly selects the installed libWPEBackend-fdo SONAME; the earlier abort was a missing default backend, not evidence of poor memory performance. Debian stable WPE remains loopback-only. GitHub's standard hosted runner ARM32 execution support is scheduled to end on 2026-12-08 (https://blog.github.com/changelog/2026-11-12-actions-for-arm32-linux-windows-retirement/); native ARMhf acceptance requires another actual ARM32 machine or the reader. QEMU build results are not memory or latency measurements.

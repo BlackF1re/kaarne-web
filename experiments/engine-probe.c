@@ -64,7 +64,7 @@ static gboolean announce(gpointer p){
 }
 static void evaluated(GObject *o,GAsyncResult *res,gpointer p){
     (void)p;GError *error=NULL;
-    JSCValue *value=webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o),res,&error);
+    JSCValue *value=webkit_web_view_call_async_javascript_function_finish(WEBKIT_WEB_VIEW(o),res,&error);
     if(error){g_printerr("Fixture JS: %s\n",error->message);g_error_free(error);g_main_loop_quit(loop);return;}
     char *s=value?jsc_value_to_string(value):NULL;
     if(value)g_object_unref(value);
@@ -75,7 +75,10 @@ static void evaluated(GObject *o,GAsyncResult *res,gpointer p){
 static void changed(WebKitWebView *v,WebKitLoadEvent event,gpointer p){
     (void)p;if(event==WEBKIT_LOAD_FINISHED){
         loaded=TRUE;
-        webkit_web_view_evaluate_javascript(v,"window.fixtureOK === true ? 'PASS:'+innerWidth+'x'+innerHeight+':'+devicePixelRatio : 'FAIL'",-1,NULL,NULL,NULL,evaluated,NULL);
+        webkit_web_view_call_async_javascript_function(v,
+            "if(window.fixtureReady) await window.fixtureReady; "
+            "return window.fixtureOK === true ? 'PASS:'+innerWidth+'x'+innerHeight+':'+devicePixelRatio+(window.fixtureCaps?':CAPS='+window.fixtureCaps:'') : 'FAIL';",
+            -1,NULL,NULL,NULL,NULL,evaluated,NULL);
     }
 }
 static gboolean failed(WebKitWebView *v,WebKitLoadEvent ev,const char *u,GError *e,gpointer p){
@@ -121,6 +124,7 @@ int main(int argc,char **argv){
 #if defined(PROBE_GTK) || defined(PROBE_WPE_X11)
     if(!gtk_init_check(NULL,NULL))return 2;
 #elif defined(PROBE_LEGACY)
+    wpe_loader_init("libWPEBackend-fdo-1.0.so.1");
     if(!wpe_fdo_initialize_shm())return 2;
 #else
     g_setenv("WPE_PLATFORM","headless",TRUE);

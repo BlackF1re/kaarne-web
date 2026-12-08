@@ -27,7 +27,10 @@ window.fixtureOK=(c.getImageData(10,10,1,1).data[0]===34 &&
 </script>"""
 class Server(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path not in ("/", "/dom", "/canvas", "/heavy"):
+        if self.path=="/fixture-data":
+            payload=b'{"ok":true}'
+            self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(payload)));self.end_headers();self.wfile.write(payload);return
+        if self.path not in ("/", "/dom", "/canvas", "/heavy", "/features"):
             self.send_error(404);return
         content=HTML
         if self.path in ("/dom","/heavy"):
@@ -42,6 +45,54 @@ class Server(http.server.BaseHTTPRequestHandler):
             window.fixtureOK=window.fixtureOK && x.getImageData(1,1,1,1).data[0]===(i%2?204:85);
             document.querySelector('article').append(c);}
             </script>"""
+        if self.path=="/features":
+            content+=b"""<script>
+            window.fixtureReady=(async()=>{
+                const caps=[];
+                try {
+                    const result=await Promise.race([
+                        (async()=>{
+                            if(!(await (await fetch('/fixture-data')).json()).ok)throw Error('fetch');
+                            caps.push('fetch');
+                            const worker=new Worker(URL.createObjectURL(new Blob(['onmessage=e=>postMessage(e.data+1)'],{type:'text/javascript'})));
+                            try{
+                                const answer=await new Promise((resolve,reject)=>{worker.onmessage=e=>resolve(e.data);worker.onerror=reject;worker.postMessage(41);});
+                                if(answer!==42)throw Error('worker');
+                                caps.push('worker');
+                            }finally{worker.terminate();}
+                            localStorage.setItem('kw','ok');if(localStorage.getItem('kw')!=='ok')throw Error('storage');
+                            caps.push('localStorage');
+                            const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('kw',1);req.onupgradeneeded=()=>req.result.createObjectStore('store');req.onsuccess=()=>resolve(req.result);req.onerror=reject;});
+                            try{
+                                const tx=db.transaction('store','readwrite');const store=tx.objectStore('store');
+                                store.put(42,'key');
+                                const value=await new Promise((resolve,reject)=>{const req=store.get('key');req.onsuccess=()=>resolve(req.result);req.onerror=reject;});
+                                if(value!==42)throw Error('IDB');
+                                caps.push('IndexedDB');
+                            }finally{db.close();}
+                            if(!CSS.supports('display','grid')||!CSS.supports('display','flex'))throw Error('CSS');
+                            caps.push('CSS');
+                            const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+                            svg.setAttribute('width','16');svg.setAttribute('height','16');
+                            const rect=document.createElementNS(svg.namespaceURI,'rect');rect.setAttribute('width','16');rect.setAttribute('height','16');svg.append(rect);document.body.append(svg);
+                            if(rect.getBBox().width!==16)throw Error('SVG');
+                            caps.push('SVG');
+                            const canvas=document.createElement('canvas');canvas.width=8;canvas.height=8;
+                            const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+                            if(gl){
+                                gl.clearColor(1,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+                                const pixel=new Uint8Array(4);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+                                caps.push(pixel[0]===255?'WebGL-ok':'WebGL-fail');
+                                const lose=gl.getExtension('WEBGL_lose_context');if(lose)lose.loseContext();
+                            }else caps.push('WebGL-unavailable');
+                            return true;
+                        })(),new Promise((_,reject)=>setTimeout(()=>reject(Error('feature timeout')),15000))
+                    ]);
+                    window.fixtureOK=window.fixtureOK && result;
+                }catch(e){window.fixtureOK=false;caps.push('error');console.error(e);}
+                window.fixtureCaps=caps.join(',');
+            })();
+            </script>"""
         self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
         self.send_header("Content-Length",str(len(content)));self.end_headers();self.wfile.write(content)
     def log_message(self,*args): pass
@@ -53,6 +104,8 @@ VARIANTS={
     "canvas":{"KAARNE_PROBE_SOFTWARE_CANVAS":"1"},
     "combined":{"WEBKIT_SKIA_CPU_PAINTING_THREADS":"1","LP_NUM_THREADS":"1","KAARNE_PROBE_SOFTWARE_CANVAS":"1"},
     "raster-mesa":{"WEBKIT_SKIA_CPU_PAINTING_THREADS":"1","LP_NUM_THREADS":"1"},
+    "shm":{"WEBKIT_SKIA_CPU_PAINTING_THREADS":"1","LP_NUM_THREADS":"1","WEBKIT_DMABUF_RENDERER_FORCE_SHM":"1"},
+    "nogl":{"WEBKIT_SKIA_CPU_PAINTING_THREADS":"1","LP_NUM_THREADS":"1","GDK_GL":"disable"},
 }
 def cgroup_state():
     # Docker's cgroup namespace presents the job's cgroup at this root.
@@ -99,7 +152,15 @@ def measure(binary,url,profile,width,height,seconds,label,variant,repeat):
                 if line.startswith("READY "):ready=line;break
             if not ready or not fixture:raise RuntimeError(f"{label} never rendered: {engine} {fixture}")
             expected=f"FIXTURE PASS:{width}x{height}:1"
-            if fixture != expected:raise RuntimeError(f"Viewport mismatch: {fixture}; expected {expected}")
+            caps=None
+            if url.endswith('/features'):
+                prefix=expected+':CAPS='
+                if not fixture.startswith(prefix):raise RuntimeError(f"Feature fixture mismatch: {fixture}")
+                caps=fixture[len(prefix):].split(',')
+                if not set(('fetch','worker','localStorage','IndexedDB','CSS','SVG')).issubset(caps):
+                    raise RuntimeError(f"Missing web functionality: {caps}")
+                if 'WebGL-fail' in caps:raise RuntimeError('WebGL rendered incorrect pixels')
+            elif fixture != expected:raise RuntimeError(f"Viewport mismatch: {fixture}; expected {expected}")
             if "KAARNE_PROBE_SOFTWARE_CANVAS" in VARIANTS[variant] and not canvas:raise RuntimeError("Canvas change not confirmed")
             reports.append(snapshot(proc.pid))
             steady=[]
@@ -110,7 +171,7 @@ def measure(binary,url,profile,width,height,seconds,label,variant,repeat):
             after_cgroup=cgroup_state()
             proc.send_signal(signal.SIGTERM)
             if proc.wait(timeout=15)!=0:raise RuntimeError("Engine shutdown failed")
-            result={"label":label,"variant":variant,"repeat":repeat,"canvas":canvas,"env":VARIANTS[variant],"engine":engine,"ready":ready,"fixture":fixture,"mappings":mappings,
+            result={"label":label,"variant":variant,"repeat":repeat,"canvas":canvas,"capabilities":caps,"env":VARIANTS[variant],"engine":engine,"ready":ready,"fixture":fixture,"mappings":mappings,
                 "median_steady_pss_kib":sorted(x["totals"]["Pss"] for x in steady)[len(steady)//2],
                 "steady_cpu_ticks_delta":sum(max(0,p["cpu_ticks"]-next((q["cpu_ticks"] for q in steady[0]["processes"] if q["pid"]==p["pid"]),p["cpu_ticks"])) for p in steady[-1]["processes"]),
                 "clock_ticks_per_second":os.sysconf("SC_CLK_TCK"),
@@ -133,7 +194,7 @@ def main():
     p.add_argument("--variant",choices=VARIANTS,default="baseline")
     p.add_argument("--repeat",type=int,default=1)
     p.add_argument("--profile",choices=("normal","compact","both"),default="both")
-    p.add_argument("--fixtures",choices=("original","split"),default="original")
+    p.add_argument("--fixtures",choices=("original","split","features","transport"),default="original")
     args=p.parse_args()
     if os.geteuid()==0 or args.seconds<1 or args.repeat<1:p.error("Run as regular user; positive sample duration required")
     failures=0
@@ -143,7 +204,8 @@ def main():
             for binary in args.binaries:
                 binary=str(Path(binary).resolve())
                 for profile in (("normal","compact") if args.profile=="both" else (args.profile,)):
-                    for path in (("/","/dom","/canvas","/heavy") if args.fixtures=="split" else ("/","/heavy")):
+                    fixture_paths={"original":("/","/heavy"),"split":("/","/dom","/canvas","/heavy"),"features":("/features",),"transport":("/","/heavy","/features")}
+                    for path in fixture_paths[args.fixtures]:
                         label=Path(binary).name+":"+profile+":"+path
                         for repeat in range(args.repeat):
                             try:
