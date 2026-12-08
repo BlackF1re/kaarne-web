@@ -110,8 +110,12 @@ static void update_security(Tab *t){
         icon=verified?"changes-prevent-symbolic":"dialog-warning-symbolic";
         tip=verified?"Verified HTTPS connection":"Connection not verified as HTTPS";
     }
-    gtk_entry_set_icon_from_icon_name(GTK_ENTRY(address),GTK_ENTRY_ICON_PRIMARY,icon);
-    gtk_entry_set_icon_tooltip_text(GTK_ENTRY(address),GTK_ENTRY_ICON_PRIMARY,tip);
+    GtkEntry *entry=GTK_ENTRY(address);
+    if(g_strcmp0(gtk_entry_get_icon_name(entry,GTK_ENTRY_ICON_PRIMARY),icon))
+        gtk_entry_set_icon_from_icon_name(entry,GTK_ENTRY_ICON_PRIMARY,icon);
+    char *old_tip=gtk_entry_get_icon_tooltip_text(entry,GTK_ENTRY_ICON_PRIMARY);
+    if(g_strcmp0(old_tip,tip))gtk_entry_set_icon_tooltip_text(entry,GTK_ENTRY_ICON_PRIMARY,tip);
+    g_free(old_tip);
 }
 static void mixed_content(WebKitWebView *v,WebKitInsecureContentEvent event,Tab *t){
     (void)v;(void)event;t->mixed_content=TRUE;

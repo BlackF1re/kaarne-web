@@ -235,11 +235,14 @@ static void show_downloads(void){
     gtk_container_add(GTK_CONTAINER(scroll),box);gtk_box_pack_start(GTK_BOX(outer),scroll,TRUE,TRUE,0);
     if(!download_items->len)gtk_box_pack_start(GTK_BOX(box),gtk_label_new("No downloads in this session."),FALSE,FALSE,0);
     for(guint i=0;i<download_items->len;i++){
-        WebKitDownload *item=g_ptr_array_index(download_items,i);const char *dest=webkit_download_get_destination(item);
-        char *name=dest?g_path_get_basename(dest):g_strdup("Pending download");
-        gboolean done=!!g_object_get_data(G_OBJECT(item),"kw-finished");
-        const char *state=g_object_get_data(G_OBJECT(item),"failed")?"Failed / cancelled":done?"Complete":"Downloading";
-        char *caption=g_strdup_printf("%s\n%s — %.0f%%",name,state,100*webkit_download_get_estimated_progress(item));
+        DownloadItem *entry=g_ptr_array_index(download_items,i);
+        WebKitDownload *item=entry->download;
+        const char *dest=item?webkit_download_get_destination(item):NULL;
+        char *name=item?(dest?g_path_get_basename(dest):g_strdup("Pending download")):g_strdup(entry->name);
+        gboolean done=!item;
+        const char *state=entry->failed?"Failed / cancelled":done?"Complete":"Downloading";
+        double progress=item?webkit_download_get_estimated_progress(item):entry->progress;
+        char *caption=g_strdup_printf("%s\n%s — %.0f%%",name,state,100*progress);
         GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8),*label=gtk_label_new(caption);
         gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);gtk_label_set_max_width_chars(GTK_LABEL(label),30);
         gtk_label_set_xalign(GTK_LABEL(label),0);gtk_widget_set_size_request(row,-1,64);

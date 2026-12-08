@@ -1,19 +1,19 @@
 name: GTK image, JS and media pressure
 on:
   pull_request:
-    paths: ['tests/gtk_extended.py','tests/gtk_extended_probe.c','.github/workflows/gtk-extended.yml']
+    paths: ['tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/engine_bench.py','tests/memory.py','.github/workflows/gtk-extended.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   extended:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         suite: [trixie, sid]
-        variant: [baseline, serial-gc, serial-jit, no-webgl, no-media, no-both]
+        variant: [baseline, heap-mild, heap-tight, no-webgl]
     steps:
       - uses: actions/checkout@v4
       - name: Permit nested sandbox namespaces for trusted fixtures
@@ -39,16 +39,26 @@ jobs:
           docker commit kw-setup kw-extended >/dev/null
           docker rm kw-setup
           set +e
+          failed=0
+          # Each sample gets a new cgroup, so memory.peak and OOM events
+          # cannot be inherited from a different fixture or repetition.
           for budget in 160 144; do
-            docker run --name kw-extended-test --memory="${budget}m" --memory-swap="${budget}m" --cpus=1 "${opts[@]}" --user tester -e XDG_RUNTIME_DIR=/tmp/xdg-runtime -v "$PWD:/src:ro" kw-extended \
-              dbus-run-session -- xvfb-run -a -s '-screen 0 758x944x24' python3 -B /src/tests/gtk_extended.py /usr/local/bin/probe-gtk --variant "$VARIANT" | tee "results/$budget.jsonl"
-            rc=${PIPESTATUS[0]}
-            docker inspect --format '{{json .State}}' kw-extended-test > "results/$budget-state.json"
-            docker rm -f kw-extended-test
-            printf '%s\n' "$rc" > "results/$budget-exit.txt"
+            for fixture in / /heavy /images /js /media /features; do
+              name=${fixture#/}
+              name=${name:-simple}
+              for rep in 1 2; do
+                stem="results/$budget-$name-$rep"
+                docker run --name kw-extended-test --memory="${budget}m" --memory-swap="${budget}m" --cpus=1 "${opts[@]}" --user tester -e XDG_RUNTIME_DIR=/tmp/xdg-runtime -v "$PWD:/src:ro" kw-extended \
+                  dbus-run-session -- xvfb-run -a -s '-screen 0 758x944x24' python3 -B /src/tests/gtk_extended.py /usr/local/bin/probe-gtk --variant "$VARIANT" --fixture "$fixture" --repeat 1 --repeat-index "$rep" | tee "$stem.jsonl"
+                rc=${PIPESTATUS[0]}
+                docker inspect --format '{{json .State}}' kw-extended-test > "$stem-state.json"
+                docker rm -f kw-extended-test
+                printf '%s\n' "$rc" > "$stem-exit.txt"
+                if [ "$rc" != 0 ]; then failed=1; fi
+              done
+            done
           done
-          # OOM in a stress test is a measured outcome, but report failed jobs explicitly.
-          test "$(cat results/160-exit.txt)" = 0 && test "$(cat results/144-exit.txt)" = 0
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

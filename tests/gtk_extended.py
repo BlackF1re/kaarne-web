@@ -15,6 +15,9 @@ bench.VARIANTS.update({
     "no-webgl":{"KAARNE_PROBE_NO_GL":"1"},
     "no-media":{"KAARNE_PROBE_NO_MEDIA":"1"},
     "no-both":{"KAARNE_PROBE_NO_GL":"1","KAARNE_PROBE_NO_MEDIA":"1"},
+    # These are soft growth targets, not heap caps; JIT/Wasm remain enabled.
+    "heap-mild":{"JSC_dumpOptions":"1","JSC_smallHeapGrowthFactor":"1.5","JSC_mediumHeapGrowthFactor":"1.3"},
+    "heap-tight":{"JSC_dumpOptions":"1","JSC_smallHeapGrowthFactor":"1.25","JSC_mediumHeapGrowthFactor":"1.2","JSC_largeHeapGrowthFactor":"1.15"},
 })
 
 def png(index):
@@ -79,14 +82,16 @@ def main():
     p.add_argument("binary")
     p.add_argument("--variant",required=True,choices=bench.VARIANTS)
     p.add_argument("--repeat",type=int,default=2)
+    p.add_argument("--fixture",choices=("/","/heavy","/images","/js","/media","/features"))
+    p.add_argument("--repeat-index",type=int,default=1)
     args=p.parse_args()
-    if os.geteuid()==0 or args.repeat<1:p.error("regular user and positive repeat required")
+    if os.geteuid()==0 or args.repeat<1 or args.repeat_index<1:p.error("regular user and positive repeat required")
     failures=0
     with http.server.ThreadingHTTPServer(("127.0.0.1",0),Server) as server:
         t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
         try:
-            for path in ("/","/heavy","/images","/js","/media","/features"):
-                for rep in range(1,args.repeat+1):
+            for path in ((args.fixture,) if args.fixture else ("/","/heavy","/images","/js","/media","/features")):
+                for rep in range(args.repeat_index,args.repeat_index+args.repeat):
                     label="probe-gtk:compact:"+path
                     try:bench.measure(args.binary,f"http://127.0.0.1:{server.server_port}{path}","compact",758,944,4,label,args.variant,rep)
                     except Exception as exc:

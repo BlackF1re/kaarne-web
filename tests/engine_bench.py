@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import tempfile
@@ -164,6 +165,8 @@ def measure(binary,url,profile,width,height,seconds,label,variant,repeat):
                 if not set(('fetch','worker','localStorage','IndexedDB','CSS','SVG')).issubset(caps):
                     raise RuntimeError(f"Missing web functionality: {caps}")
                 if 'WebGL-fail' in caps:raise RuntimeError('WebGL rendered incorrect pixels')
+                if VARIANTS[variant].get("KAARNE_PROBE_NO_GL")=="1" and "WebGL-unavailable" not in caps:
+                    raise RuntimeError("WebGL disable policy not effective")
             elif fixture != expected:raise RuntimeError(f"Viewport mismatch: {fixture}; expected {expected}")
             if "KAARNE_PROBE_SOFTWARE_CANVAS" in VARIANTS[variant] and not canvas:raise RuntimeError("Canvas change not confirmed")
             reports.append(snapshot(proc.pid))
@@ -175,7 +178,21 @@ def measure(binary,url,profile,width,height,seconds,label,variant,repeat):
             after_cgroup=cgroup_state()
             proc.send_signal(signal.SIGTERM)
             if proc.wait(timeout=15)!=0:raise RuntimeError("Engine shutdown failed")
-            result={"label":label,"variant":variant,"repeat":repeat,"canvas":canvas,"capabilities":caps,"env":VARIANTS[variant],"engine":engine,"ready":ready,"fixture":fixture,"mappings":mappings,
+            # dumpOptions=1 reports overridden values; environment alone is not
+            # evidence that a JSC build accepted a tuning option.
+            effective={}
+            for key,value in VARIANTS[variant].items():
+                if not key.startswith("JSC_") or key=="JSC_dumpOptions":continue
+                pattern=r"\b"+re.escape(key[4:])+r"=([^\s]+)"
+                matches=[m.group(1) for line in errors for m in re.finditer(pattern,line)]
+                effective[key]=matches
+            if VARIANTS[variant].get("JSC_dumpOptions")=="1":
+                for key,values in effective.items():
+                    expected_value=float(VARIANTS[variant][key])
+                    try: verified=bool(values) and all(float(v)==expected_value for v in values)
+                    except ValueError: verified=False
+                    if not verified:raise RuntimeError(f"JSC option not confirmed: {key}={values}; {' | '.join(errors[-12:])}")
+            result={"label":label,"variant":variant,"repeat":repeat,"canvas":canvas,"capabilities":caps,"env":VARIANTS[variant],"jsc_reported_options":effective,"stderr":errors,"engine":engine,"ready":ready,"fixture":fixture,"mappings":mappings,
                 "median_steady_pss_kib":sorted(x["totals"]["Pss"] for x in steady)[len(steady)//2],
                 "steady_cpu_ticks_delta":sum(max(0,p["cpu_ticks"]-next((q["cpu_ticks"] for q in steady[0]["processes"] if q["pid"]==p["pid"]),p["cpu_ticks"])) for p in steady[-1]["processes"]),
                 "clock_ticks_per_second":os.sysconf("SC_CLK_TCK"),

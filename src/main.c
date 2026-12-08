@@ -28,6 +28,12 @@ static guint default_content=DEFAULT_CONTENT;
 static char *home_uri;
 static guint search_engine;
 static const char *search_prefixes[]={"https://duckduckgo.com/?q=","https://www.google.com/search?q=","https://www.bing.com/search?q=","https://search.brave.com/search?q="};
+typedef struct {
+    WebKitDownload *download; /* active only */
+    char *name;
+    double progress;
+    gboolean failed;
+} DownloadItem;
 static GPtrArray *download_items;
 static void show_reader(void);
 static void show_passwords(void);
@@ -42,7 +48,7 @@ typedef struct {
     char *uri, *title;
     double zoom, magnification;
     guint content;
-    gboolean pinned, private_tab, content_override, mixed_content;
+    gboolean pinned, private_tab, content_override, mixed_content, motion_applied;
     char *site;
     gint64 last_used;
 } Tab;
@@ -85,7 +91,11 @@ static void update_security(Tab *t);
 static void mixed_content(WebKitWebView *v,WebKitInsecureContentEvent event,Tab *t);
 
 static void msg(const char *s) {
-    if(win && status){gtk_label_set_text(GTK_LABEL(status),s);gtk_widget_set_visible(status,s && *s);}
+    if(win && status){
+        const char *value=s?s:"";
+        if(g_strcmp0(gtk_label_get_text(GTK_LABEL(status)),value))gtk_label_set_text(GTK_LABEL(status),value);
+        if(gtk_widget_get_visible(status)!=!!*value)gtk_widget_set_visible(status,!!*value);
+    }
 }
 static void update_count(void);
 static void show_tabs(void);
@@ -237,7 +247,8 @@ static void terminated(WebKitWebView *v,WebKitWebProcessTerminationReason reason
     (void)v;(void)reason;if(t==active())msg("Web process stopped. Reload to retry.");
 }
 static void apply_motion(Tab *t) {
-    if(!t->view)return;
+    if(!t->view || t->motion_applied==reduce_motion)return;
+    t->motion_applied=reduce_motion;
     WebKitUserContentManager *m=webkit_web_view_get_user_content_manager(t->view);
     webkit_user_content_manager_remove_all_style_sheets(m);
     if(reduce_motion) {
@@ -307,7 +318,6 @@ static void apply_profile(Tab *t) {
         WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER : WEBKIT_HARDWARE_ACCELERATION_POLICY_ON_DEMAND);
     webkit_settings_set_enable_smooth_scrolling(s,!eink);
     webkit_settings_set_enable_page_cache(s,!low_memory);
-    apply_content(t);
     apply_motion(t);
 }
 static gboolean policy(WebKitWebView *v,WebKitPolicyDecision *d,WebKitPolicyDecisionType type,Tab *t) {
@@ -357,6 +367,8 @@ static void setup(Tab *t,WebKitWebView *related) {
     webkit_web_view_set_zoom_level(t->view,t->zoom);
     if(t->magnification>0 && g_object_class_find_property(G_OBJECT_GET_CLASS(t->view),"magnification"))
         g_object_set(t->view,"magnification",t->magnification,NULL);
+    t->motion_applied=FALSE; /* new content manager has no styles */
+    apply_content(t);
     apply_profile(t);
     g_signal_connect(t->view,"decide-policy",G_CALLBACK(policy),t);
     g_signal_connect(t->view,"permission-request",G_CALLBACK(permission),t);
@@ -678,24 +690,48 @@ static gboolean destination(WebKitDownload *d,const char *name,gpointer p){
     }else webkit_download_cancel(d);
     gtk_widget_destroy(chooser);return TRUE;
 }
+static void download_item_free(gpointer p){
+    DownloadItem *item=p;
+    if(item->download){
+        g_signal_handlers_disconnect_by_data(item->download,item);
+        g_clear_object(&item->download);
+    }
+    g_free(item->name);g_free(item);
+}
+static void trim_downloads(void){
+    /* Never evict an active transfer. Completed rows are plain metadata. */
+    for(guint i=0;download_items->len>64 && i<download_items->len;){
+        DownloadItem *item=g_ptr_array_index(download_items,i);
+        if(!item->download)g_ptr_array_remove_index(download_items,i);
+        else i++;
+    }
+}
 static void dl_finished(WebKitDownload *d,gpointer p){
-    (void)p;if(downloads)downloads--;
+    DownloadItem *item=p;
+    if(downloads)downloads--;
     g_object_set_data(G_OBJECT(d),"kw-finished",GINT_TO_POINTER(1));
-    if(win && !g_object_get_data(G_OBJECT(d),"failed"))msg("Download finished.");
+    const char *dest=webkit_download_get_destination(d);
+    item->name=dest?g_path_get_basename(dest):g_strdup("Pending download");
+    item->progress=webkit_download_get_estimated_progress(d);
+    if(win && !item->failed)msg("Download finished.");
+    /* A finished WebKitDownload retains its DownloadProxy, request and
+     * response. Keep only the displayed fields, not engine objects. */
+    g_signal_handlers_disconnect_by_data(d,item);
+    g_clear_object(&item->download);
+    trim_downloads();
     maybe_release_context();
 }
 static void dl_failed(WebKitDownload *d,GError *e,gpointer p){
-    (void)p;g_object_set_data(G_OBJECT(d),"failed",GINT_TO_POINTER(1));if(win)msg(e->message);
+    (void)d;DownloadItem *item=p;item->failed=TRUE;if(win)msg(e->message);
 }
 static void dl_start(WebKitWebContext *c,WebKitDownload *d,gpointer p){
     (void)c;(void)p;downloads++;
-    g_ptr_array_add(download_items,g_object_ref(d));
-    for(guint i=0;download_items->len>64 && i<download_items->len;i++){
-        if(g_object_get_data(G_OBJECT(g_ptr_array_index(download_items,i)),"kw-finished")){g_ptr_array_remove_index(download_items,i);break;}
-    }
+    DownloadItem *item=g_new0(DownloadItem,1);
+    item->download=g_object_ref(d);g_ptr_array_add(download_items,item);
+    trim_downloads();
     g_signal_connect(d,"decide-destination",G_CALLBACK(destination),NULL);
-    g_signal_connect(d,"finished",G_CALLBACK(dl_finished),NULL);
-    g_signal_connect(d,"failed",G_CALLBACK(dl_failed),NULL);
+    g_signal_connect(d,"finished",G_CALLBACK(dl_finished),item);
+    g_signal_connect(d,"failed",G_CALLBACK(dl_failed),item);
 }
 static gboolean window_delete(GtkWidget *w,GdkEvent *e,gpointer p){
     (void)w;(void)e;(void)p;
@@ -748,7 +784,7 @@ static void startup(GApplication *a,gpointer p){
     char *cache=g_build_filename(g_get_user_cache_dir(),"kaarne-web",NULL);
     if(g_mkdir_with_parents(dir,0700)||g_mkdir_with_parents(cache,0700))g_error("Cannot create browser profile");
     records=g_key_file_new();record_path=g_build_filename(dir,"records.ini",NULL);
-    download_items=g_ptr_array_new_with_free_func(g_object_unref);
+    download_items=g_ptr_array_new_with_free_func(download_item_free);
     session_path=g_build_filename(dir,"session.ini",NULL);
     g_key_file_load_from_file(records,record_path,G_KEY_FILE_NONE,NULL);
     search_engine=CLAMP(g_key_file_get_integer(records,"Settings","SearchEngine",NULL),0,(int)G_N_ELEMENTS(search_prefixes)-1);
@@ -785,7 +821,7 @@ static void startup(GApplication *a,gpointer p){
     }
     auto_unload=g_key_file_get_boolean(records,"Settings","AutoUnload",NULL);
     if(g_key_file_has_key(records,"Settings","RestoreSession",NULL))restore_sessions=g_key_file_get_boolean(records,"Settings","RestoreSession",NULL);
-    pressure_timer=g_timeout_add_seconds(10,memory_tick,NULL);
+    if(low_memory)pressure_timer=g_timeout_add_seconds(10,memory_tick,NULL);
     home_uri=g_key_file_get_string(records,"Settings","Home",NULL);
     if(home_uri && !web_uri(home_uri)){g_free(home_uri);home_uri=NULL;}
     g_free(dir);g_free(cache);
