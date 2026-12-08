@@ -18,7 +18,7 @@ RUN dpkg-query -W > /target-packages.tsv
 
 FROM --platform=linux/amd64 debian:trixie
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl xz-utils clang-19 lld-19 llvm-19 gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf \
+    ca-certificates curl xz-utils gettext clang-19 lld-19 llvm-19 gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf \
     binutils-arm-linux-gnueabihf cmake ninja-build pkg-config \
     ruby python3 python3-packaging perl gperf bison flex unifdef \
     libglib2.0-dev-bin libglib2.0-bin wayland-protocols libwayland-bin \
