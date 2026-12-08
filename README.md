@@ -36,7 +36,7 @@ Run `kaarne-web [URL]` as a regular desktop user. Menu contains website options,
 
 ## Engine development
 
-The experimental WPE comparison and migration are documented in [docs/wpe.md](docs/wpe.md). The GTK implementation remains the production candidate until device qualification.
+The GTK3/WebKitGTK engine is the sole production candidate. See [low-RAM optimization](docs/gtk-lowram.md) and [Cortex-A8 engine](docs/cortex-a8-engine.md). Device qualification remains required.
 
 ## Status
 

@@ -393,8 +393,24 @@ static gboolean has_room(gboolean ask) {
 static void unload(Tab *t) {
     if(!t->view)return;
     refresh(t,FALSE);
-    if(t->session)webkit_web_view_session_state_unref(t->session);
-    t->session=webkit_web_view_get_session_state(t->view);
+    /* Bound opaque history retained by unloaded tabs; do not keep live engine
+     * session objects indefinitely. Restore by URL if the budget is exhausted. */
+    if(t->session){webkit_web_view_session_state_unref(t->session);t->session=NULL;}
+    g_clear_pointer(&t->serialized,g_bytes_unref);
+    WebKitWebViewSessionState *state=webkit_web_view_get_session_state(t->view);
+    if(state){
+        GBytes *bytes=webkit_web_view_session_state_serialize(state);
+        webkit_web_view_session_state_unref(state);
+        if(bytes){
+            gsize used=0,size=g_bytes_get_size(bytes);
+            for(int i=0;i<count();i++){
+                Tab *other=tab_at(i);
+                if(other!=t && other->serialized)used+=g_bytes_get_size(other->serialized);
+            }
+            if(size && size<=256*1024 && used+size<=2*1024*1024)t->serialized=bytes;
+            else g_bytes_unref(bytes);
+        }
+    }
     t->zoom=webkit_web_view_get_zoom_level(t->view);
     if(g_object_class_find_property(G_OBJECT_GET_CLASS(t->view),"magnification"))
         g_object_get(t->view,"magnification",&t->magnification,NULL);
@@ -785,7 +801,11 @@ static gboolean ensure_context(void){
     context=g_object_new(WEBKIT_TYPE_WEB_CONTEXT,"website-data-manager",manager,"memory-pressure-settings",pressure,NULL);
     webkit_memory_pressure_settings_free(pressure);g_object_unref(manager);
     webkit_web_context_set_sandbox_enabled(context,TRUE);
-    webkit_web_context_set_cache_model(context,low_memory?WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER:WEBKIT_CACHE_MODEL_WEB_BROWSER);
+    WebKitCacheModel cache_model=low_memory?WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER:WEBKIT_CACHE_MODEL_WEB_BROWSER;
+    const char *cache_profile=g_getenv("KAARNE_WEB_CACHE_PROFILE");
+    if(!g_strcmp0(cache_profile,"viewer"))cache_model=WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER;
+    else if(!g_strcmp0(cache_profile,"document"))cache_model=WEBKIT_CACHE_MODEL_DOCUMENT_BROWSER;
+    webkit_web_context_set_cache_model(context,cache_model);
     char *cookies=g_build_filename(dir,"cookies.sqlite",NULL);
     webkit_cookie_manager_set_persistent_storage(webkit_web_context_get_cookie_manager(context),cookies,WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
     g_free(cookies);g_free(dir);g_free(cache);
@@ -811,6 +831,9 @@ int main(int argc,char **argv){
     if(geteuid()==0){g_printerr("Run as the desktop user, not root.\n");return 1;}
     umask(077);
     const char *tune=g_getenv("KAARNE_WEB_RENDER_PROFILE");
+    /* Cortex-A8 is single core; avoid parallel software raster/llvmpipe workers.
+     * Explicit profile "default" restores engine defaults for A/B comparison. */
+    if(!tune && KAARNE_DEFAULT_EINK && sysconf(_SC_NPROCESSORS_ONLN)==1)tune="single-worker";
     if(tune && (!strcmp(tune,"single-worker") || !strcmp(tune,"single-worker-shm"))){
         g_setenv("WEBKIT_SKIA_ENABLE_CPU_RENDERING","1",FALSE);
         g_setenv("WEBKIT_SKIA_CPU_PAINTING_THREADS","1",FALSE);

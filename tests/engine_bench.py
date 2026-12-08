@@ -99,6 +99,10 @@ class Server(http.server.BaseHTTPRequestHandler):
 
 VARIANTS={
     "baseline":{},
+    "tight":{"KAARNE_PROBE_WEB_MB":"64","KAARNE_PROBE_NET_MB":"24"},
+    "very-tight":{"KAARNE_PROBE_WEB_MB":"48","KAARNE_PROBE_NET_MB":"16"},
+    "jsc1":{"JSC_numberOfGCMarkers":"1","JSC_numberOfBaselineCompilerThreads":"1","JSC_numberOfDFGCompilerThreads":"1","JSC_numberOfWasmCompilerThreads":"1"},
+    "document-cache":{"KAARNE_PROBE_CACHE":"document"},
     "raster1":{"WEBKIT_SKIA_CPU_PAINTING_THREADS":"1"},
     "mesa1":{"LP_NUM_THREADS":"1"},
     "canvas":{"KAARNE_PROBE_SOFTWARE_CANVAS":"1"},

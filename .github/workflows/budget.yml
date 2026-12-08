@@ -1,4 +1,4 @@
-name: Constrained memory (software Canvas)
+name: GTK low-RAM budget
 on:
   pull_request:
     paths: ['experiments/**','tests/engine_bench.py','tests/memory.py','.github/workflows/budget.yml']
@@ -8,33 +8,29 @@ permissions:
 jobs:
   budget:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        engine: [gtk, wpe-x11]
-        memory: [192, 256, 384]
+        memory: [128, 160, 192, 256]
+        variant: [baseline, raster-mesa, tight, very-tight, jsc1]
     steps:
       - uses: actions/checkout@v4
-      - name: Build isolated test image without a memory cap
-        run: docker build -f experiments/Dockerfile.budget -t kw-budget .
-      - name: Permit nested user namespaces in disposable CI container
+      - run: docker build -f experiments/Dockerfile.budget -t kw-budget .
+      - name: Permit nested user namespaces for trusted loopback test
         run: |
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile kaarne-ci-container flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/kaarne-ci-container
           sudo apparmor_parser -r /etc/apparmor.d/kaarne-ci-container
-      - name: Test one CPU and fixed RAM budget
+      - name: One CPU, no swap, fixed memory
         env:
-          ENGINE: ${{ matrix.engine }}
           MEMORY: ${{ matrix.memory }}
+          VARIANT: ${{ matrix.variant }}
         run: |
           mkdir -p results
-          # Budget includes GTK/Xvfb, D-Bus, Python, engine and charged page cache.
-          # Software Canvas enabled, one CPU, no swap: a stress test, not a reader model.
-          # Sandbox stays enabled. Only the trusted loopback fixture is opened.
           opts=(--security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined)
           set +e
           docker run --name kw-budget-test --memory="${MEMORY}m" --memory-swap="${MEMORY}m" --cpus=1 "${opts[@]}" \
-            kw-budget --profile compact --variant combined --seconds 5 --fixtures split "/opt/probes/probe-$ENGINE" 2>&1 | tee results/output.log
+            kw-budget --profile compact --variant "$VARIANT" --seconds 5 --fixtures split /opt/probes/probe-gtk 2>&1 | tee results/output.log
           rc=${PIPESTATUS[0]}
           docker inspect --format '{{json .State}}' kw-budget-test > results/container-state.json
           docker rm -f kw-budget-test
@@ -43,6 +39,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: budget-combined-${{ matrix.engine }}-${{ matrix.memory }}m
+          name: gtk-${{ matrix.variant }}-${{ matrix.memory }}m
           path: results/
-          if-no-files-found: warn
+          if-no-files-found: error

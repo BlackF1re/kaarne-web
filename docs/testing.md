@@ -60,3 +60,6 @@ Known-domain filtering is a small built-in list, not a maintained full ad-block 
 ## Compact memory profile
 
 Default live views: one at <=320 MiB RAM, two at <=512 MiB, eight otherwise. Compact sets reclamation reference values of 96 MB for each web process and 32 MB for network processes, polling every two seconds. These are not caps on PSS or total browser RAM. Aggressive reclamation may trade latency for memory. Automatic unloading remains opt-in. A/B overrides: KAARNE_WEB_MEMORY_PROFILE=normal or compact; KAARNE_WEB_WEB_MEMORY_MB and KAARNE_WEB_NETWORK_MEMORY_MB override the compact reference values. No sandbox or JIT changes.
+
+## GTK-only optimization
+Unloaded tab history now retains bounded serialized bytes rather than opaque engine objects: 256 KiB per tab and 2 MiB across unloaded tabs. URI fallback preserves navigation if a history blob exceeds the budget. Cortex-A8 builds on a single online CPU select the existing single-worker render profile by default; `KAARNE_WEB_RENDER_PROFILE=default` restores engine defaults. `KAARNE_WEB_CACHE_PROFILE=document` tests a moderate HTTP cache while keeping compact page-cache policy. Results and caveats: [GTK low-RAM](gtk-lowram.md).
