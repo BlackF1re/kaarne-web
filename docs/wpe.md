@@ -50,3 +50,18 @@ This read-only POSIX shell sampler does not require Python, and falls back from 
 ## Experimental X11 adapter
 
 The optional wpe-x11 target builds a small single-view WPEPlatform display/toplevel/view implementation with GTK3 and a software SHM-only presentation surface. It copies each frame into one retained Cairo buffer, acknowledges and releases producer buffers asynchronously, and forwards basic mouse, wheel and keyboard events. It deliberately rejects unsupported DMA-BUF frames rather than guessing formats. This is a proof of concept, not the full browser frontend. No native touch/IME, popup integration, accessibility or physical EPD timing has been qualified. Build with make -f experiments/Makefile wpe-x11 against WPE >=2.54. The same fixture can exercise probe-wpe-x11, so its PSS can be compared against headless WPE and GTK, including presentation overhead.
+
+
+## Measured baseline (Engine comparison #6)
+
+Debian sid, 2.54.4, amd64, 758×944, sandbox enabled. Final PSS MiB; one run per configuration. GTK normal 256.3 / 276.7 (simple / heavy), GTK compact 246.2 / 269.0, WPE headless normal 293.7 / 452.8, compact 282.0 / 434.9, WPE X11 normal 299.9 / 465.6, compact 282.9 / 442.1. [Run](https://github.com/BlackF1re/kaarne-web/actions/runs/47929356190). Legacy WPE on trixie aborted; no valid WPE legacy measurement. Do not promote WPE based on branding alone. The load phase previously sampled every 500 ms and missed fast startup peaks; reported steady PSS remains valid but startup peak data is not reliable.
+
+## Rendering tuning experiment
+
+The new matrix compares compact GTK and WPE X11 with baseline, one Skia CPU painting worker, Mesa llvmpipe worker limit, software Canvas feature (explicitly checked through WebKitFeature API), raster + Mesa, and all combined. Same CPU rendering environment, two fresh processes per case; simple, DOM-only, Canvas-only and combined fixtures. No JavaScript, Canvas, Wasm or security feature is disabled. Software Canvas can change speed, not the intended API. If the installed engine doesn't expose the requested feature, the test fails explicitly.
+
+Sampling is now approximately 50 ms during load, includes the ready sample, and reports steady median PSS, thread counts, CPU ticks and mapping categories. Mapping categories identify mapped files/shared buffers and anonymous pages, not heap allocation ownership. Peak remains sampled, not an exact high-water mark. CPU ticks are a proxy, not energy. Repeat runs on the target; no ARM PSS can be inferred from amd64.
+
+`KAARNE_WEB_RENDER_PROFILE=single-worker` opts into single-worker Skia, Mesa and CPU rendering in the actual GTK application before engine load. `KAARNE_WEB_SOFTWARE_CANVAS=1` requests software Canvas if exposed. These are experimental overrides, not defaults or validated production settings. No automatic GPU forcing on general desktop systems. The WPE X11 adapter compares SHM rows and queues one changed band instead of always copying/damaging the full frame; this trades memory reads for fewer copies and redraws. Test latency on the reader.
+
+Upstream 2.54 defaults to mimalloc on 32-bit ARM; avoid treating a redundant allocator change as an optimization. Sources: https://wpewebkit.org/blog/2026-09-16-wpewebkit-2.54.html and https://people.igalia.com/aperez/Documentation/wpe-webkit/environment-variables.html .

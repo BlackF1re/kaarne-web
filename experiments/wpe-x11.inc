@@ -52,9 +52,21 @@ static gboolean kw_render(WPEView *view,WPEBuffer *buffer,const WPERectangle *da
     cairo_surface_flush(v->surface);
     unsigned char *dst=cairo_image_surface_get_data(v->surface);
     int dst_stride=cairo_image_surface_get_stride(v->surface);
-    for(int y=0;y<height;y++)memcpy(dst+(gsize)y*dst_stride,src+(gsize)y*stride,(gsize)width*4);
-    cairo_surface_mark_dirty(v->surface);
-    if(v->area)gtk_widget_queue_draw(v->area);
+    /* Compare complete rows, not just producer damage, for correctness when
+       producer buffers rotate. Coalesce changed rows into one dirty band. */
+    int first=height,last=-1;
+    for(int y=0;y<height;y++){
+        unsigned char *to=dst+(gsize)y*dst_stride;
+        const unsigned char *from=src+(gsize)y*stride;
+        if(!memcmp(to,from,(gsize)width*4))continue;
+        memcpy(to,from,(gsize)width*4);
+        if(first==height)first=y;
+        last=y;
+    }
+    if(last>=first){
+        cairo_surface_mark_dirty_rectangle(v->surface,0,first,width,last-first+1);
+        if(v->area)gtk_widget_queue_draw_area(v->area,0,first,width,last-first+1);
+    }else if(!frames && v->area)gtk_widget_queue_draw(v->area);
     /* Source bytes are no longer needed. Acknowledge asynchronously after
        returning from the render vfunc, rather than reentering the engine. */
     v->pending=g_object_ref(buffer);

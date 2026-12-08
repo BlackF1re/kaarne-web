@@ -141,6 +141,22 @@ int main(int argc,char **argv){
     if(net)webkit_memory_pressure_settings_free(net);
     webkit_web_context_set_cache_model(context,compact?WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER:WEBKIT_CACHE_MODEL_WEB_BROWSER);
     WebKitSettings *settings=webkit_settings_new();
+    if(g_getenv("KAARNE_PROBE_SOFTWARE_CANVAS")){
+        WebKitFeatureList *features=webkit_settings_get_all_features();
+        gboolean found=FALSE;
+        for(gsize i=0;i<webkit_feature_list_get_length(features);i++){
+            WebKitFeature *feature=webkit_feature_list_get(features,i);
+            const char *id=webkit_feature_get_identifier(feature);
+            if(!g_strcmp0(id,"CanvasUsesAcceleratedDrawing") || !g_strcmp0(id,"CanvasUsesAcceleratedDrawingEnabled")){
+                webkit_settings_set_feature_enabled(settings,feature,FALSE);
+                found=!webkit_settings_get_feature_enabled(settings,feature);
+                g_print("CANVAS %s enabled=%d\n",id,!found);
+                break;
+            }
+        }
+        webkit_feature_list_unref(features);
+        if(!found){g_printerr("Requested Canvas feature unavailable\n");return 3;}
+    }
     webkit_settings_set_enable_javascript(settings,TRUE);
     webkit_settings_set_auto_load_images(settings,TRUE);
     webkit_settings_set_enable_page_cache(settings,!compact);

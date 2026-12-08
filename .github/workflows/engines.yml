@@ -48,7 +48,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [trixie, sid]
+        include:
+          - suite: trixie
+            variant: original
+          - suite: sid
+            variant: original
+          - suite: sid
+            variant: baseline
+          - suite: sid
+            variant: raster1
+          - suite: sid
+            variant: mesa1
+          - suite: sid
+            variant: canvas
+          - suite: sid
+            variant: raster-mesa
+          - suite: sid
+            variant: combined
     steps:
       - uses: actions/checkout@v4
       - name: Permit nested user namespaces in disposable CI container
@@ -58,12 +74,13 @@ jobs:
       - name: Run loopback fixtures in disposable Debian environment
         env:
           SUITE: ${{ matrix.suite }}
+          VARIANT: ${{ matrix.variant }}
         run: |
           mkdir -p results
           # Outer Docker policy permits nested namespaces; WebKit sandbox remains enabled.
           # No privileged mode, device mounts, credentials or external browsing.
           docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined \
-            -e SUITE -v "$PWD:/src:ro" -v "$PWD/results:/results" "debian:$SUITE" sh -ec '
+            -e SUITE -e VARIANT -v "$PWD:/src:ro" -v "$PWD/results:/results" "debian:$SUITE" sh -ec '
               apt-get update
               apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libwpewebkit-2.0-dev python3 xvfb xauth dbus-daemon bubblewrap fonts-dejavu-core libgl1-mesa-dri
               if [ "$SUITE" = trixie ]; then apt-get install -y --no-install-recommends libwpebackend-fdo-1.0-dev libwpe-1.0-dev libwayland-dev; target=legacy; bin=probe-wpe-legacy; else target="wpe wpe-x11"; bin="probe-wpe probe-wpe-x11"; fi
@@ -77,7 +94,12 @@ jobs:
               sh -n /src/experiments/build-wpe.sh
               runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --ro-bind / / --proc /proc /bin/true
               runuser -u tester -- sh -c "sh /src/experiments/memory-snapshot.sh \$\$ 1 1" > /results/sampler-check.tsv
-              runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime WPE_PLATFORM=headless dbus-run-session -- xvfb-run -a -s "-screen 0 758x944x24" python3 /src/tests/engine_bench.py /tmp/probes/probe-gtk $(for b in $bin; do printf "/tmp/probes/%s " "$b"; done) > /results/measurements.jsonl
+              if [ "$VARIANT" = original ]; then
+                args=""; bins="$bin"
+              else
+                args="--variant $VARIANT --repeat 2 --profile compact --fixtures split --seconds 5"; bins=probe-wpe-x11
+              fi
+              runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime WPE_PLATFORM=headless dbus-run-session -- xvfb-run -a -s "-screen 0 758x944x24" python3 /src/tests/engine_bench.py $args /tmp/probes/probe-gtk $(for b in $bins; do printf "/tmp/probes/%s " "$b"; done) > /results/measurements.jsonl
             '
       - name: Print measurements and failures
         if: always()
@@ -86,6 +108,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: comparison-${{ matrix.suite }}-amd64
+          name: comparison-${{ matrix.suite }}-${{ matrix.variant }}-amd64
           path: results/
           if-no-files-found: warn

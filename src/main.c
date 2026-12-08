@@ -250,7 +250,10 @@ static void apply_resource_features(WebKitSettings *settings,guint content){
     for(gsize i=0;i<webkit_feature_list_get_length(list);i++){
         WebKitFeature *feature=webkit_feature_list_get(list,i);
         const char *id=webkit_feature_get_identifier(feature);
-        if(!g_strcmp0(id,"ServiceWorkers") || !g_strcmp0(id,"ServiceWorkersEnabled"))
+        if(g_getenv("KAARNE_WEB_SOFTWARE_CANVAS") &&
+           (!g_strcmp0(id,"CanvasUsesAcceleratedDrawing") || !g_strcmp0(id,"CanvasUsesAcceleratedDrawingEnabled")))
+            webkit_settings_set_feature_enabled(settings,feature,FALSE);
+        else if(!g_strcmp0(id,"ServiceWorkers") || !g_strcmp0(id,"ServiceWorkersEnabled"))
             webkit_settings_set_feature_enabled(settings,feature,!!(content&SERVICE_WORKERS));
         else if(!g_strcmp0(id,"SpeculationRulesPrefetch") || !g_strcmp0(id,"SpeculationRulesPrefetchEnabled"))
             webkit_settings_set_feature_enabled(settings,feature,!!(content&SPECULATION_PREFETCH));
@@ -758,6 +761,12 @@ static void startup(GApplication *a,gpointer p){
 static gboolean ensure_context(void){
     if(context_timer){g_source_remove(context_timer);context_timer=0;}
     if(context)return TRUE;
+    const char *tune=g_getenv("KAARNE_WEB_RENDER_PROFILE");
+    if(tune && !strcmp(tune,"single-worker")){
+        g_setenv("WEBKIT_SKIA_ENABLE_CPU_RENDERING","1",FALSE);
+        g_setenv("WEBKIT_SKIA_CPU_PAINTING_THREADS","1",FALSE);
+        g_setenv("LP_NUM_THREADS","1",FALSE);
+    }
     if(!engine_load()){msg("WebKitGTK engine unavailable. Install a supported WebKitGTK 4.1 package.");return FALSE;}
     filters_init();
     char *dir=g_build_filename(g_get_user_data_dir(),"kaarne-web",NULL);
