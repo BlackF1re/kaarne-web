@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""GTK-only follow-up: image decoding, JS allocation, media and feature policy."""
+import argparse
+import http.server
+import json
+import os
+import struct
+import threading
+import zlib
+import engine_bench as bench
+
+bench.VARIANTS.update({
+    "serial-gc":{"JSC_useConcurrentGC":"false","JSC_numberOfGCMarkers":"1"},
+    "serial-jit":{"JSC_useConcurrentJIT":"false"},
+    "no-webgl":{"KAARNE_PROBE_NO_GL":"1"},
+    "no-media":{"KAARNE_PROBE_NO_MEDIA":"1"},
+    "no-both":{"KAARNE_PROBE_NO_GL":"1","KAARNE_PROBE_NO_MEDIA":"1"},
+})
+
+def png(index):
+    width=height=1024
+    def chunk(kind,data):
+        return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+    row=b"\0"+bytes((index*23,80,120))*width
+    return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(row*height))+chunk(b"IEND",b"")
+
+# Generate once outside the measured fixture; server is included in cgroup accounting.
+IMAGES=[png(i) for i in range(1,7)]
+PAGES={
+    "/images":b"""<script>
+    window.fixtureReady=(async()=>{
+      const imgs=await Promise.all(Array.from({length:6},async(_,i)=>{
+        const img=new Image();img.src='/image-'+i+'.png';img.width=350;
+        document.querySelector('article').append(img);await img.decode();return img;
+      }));
+      const c=document.createElement('canvas');c.width=c.height=1;
+      const ctx=c.getContext('2d');
+      for(let i=0;i<imgs.length;i++){
+        ctx.drawImage(imgs[i],0,0,1,1);
+        window.fixtureOK=window.fixtureOK&&imgs[i].naturalWidth===1024&&ctx.getImageData(0,0,1,1).data[0]===23*(i+1);
+      }
+    })().catch(()=>window.fixtureOK=false);
+    </script>""",
+    "/js":b"""<script>
+    window.fixtureReady=(async()=>{
+      let total=0;
+      function build(n){const data=[];for(let i=0;i<n;i++)data.push({id:i,values:[i,i+1,i+2],label:'item-'+i});return data;}
+      for(let r=0;r<8;r++){
+        const batch=build(24000);
+        for(const o of batch)total+=o.values[0];
+        await new Promise(resolve=>setTimeout(resolve,0));
+      }
+      window.fixtureOK=window.fixtureOK&&total===8*24000*23999/2;
+      document.querySelector('h1').textContent='JS allocation test';
+    })().catch(()=>window.fixtureOK=false);
+    </script>""",
+    "/media":b"""<script>
+    window.fixtureReady=(async()=>{
+      const audio=document.createElement('audio'),video=document.createElement('video');
+      const types=['audio/ogg; codecs=opus','video/webm; codecs=vp8','video/mp4; codecs=avc1.42E01E'];
+      for(const type of types)(type.startsWith('audio')?audio:video).canPlayType(type);
+      if(navigator.mediaCapabilities)await navigator.mediaCapabilities.decodingInfo({type:'file',audio:{contentType:'audio/ogg; codecs=opus',channels:'2',bitrate:64000,samplerate:48000}}).catch(()=>null);
+      if(window.AudioContext){const ctx=new AudioContext();await ctx.close();}
+    })().catch(()=>window.fixtureOK=false);
+    </script>""",
+}
+class Server(bench.Server):
+    def do_GET(self):
+        if self.path in PAGES:
+            data=bench.HTML+PAGES[self.path];mime="text/html; charset=utf-8"
+        elif self.path.startswith("/image-") and self.path.endswith(".png"):
+            try:data=IMAGES[int(self.path[7:-4])];mime="image/png"
+            except (ValueError,IndexError):self.send_error(404);return
+        else:return super().do_GET()
+        self.send_response(200);self.send_header("Content-Type",mime);self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("binary")
+    p.add_argument("--variant",required=True,choices=bench.VARIANTS)
+    p.add_argument("--repeat",type=int,default=2)
+    args=p.parse_args()
+    if os.geteuid()==0 or args.repeat<1:p.error("regular user and positive repeat required")
+    failures=0
+    with http.server.ThreadingHTTPServer(("127.0.0.1",0),Server) as server:
+        t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
+        try:
+            for path in ("/","/heavy","/images","/js","/media","/features"):
+                for rep in range(1,args.repeat+1):
+                    label="probe-gtk:compact:"+path
+                    try:bench.measure(args.binary,f"http://127.0.0.1:{server.server_port}{path}","compact",758,944,4,label,args.variant,rep)
+                    except Exception as exc:
+                        failures+=1;print(json.dumps({"label":label,"variant":args.variant,"repeat":rep,"error":str(exc),"cgroup_after":bench.cgroup_state()}),flush=True)
+        finally:server.shutdown();t.join()
+    return int(bool(failures))
+if __name__=="__main__":raise SystemExit(main())

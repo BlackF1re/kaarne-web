@@ -1,0 +1,57 @@
+name: GTK image, JS and media pressure
+on:
+  pull_request:
+    paths: ['tests/gtk_extended.py','tests/gtk_extended_probe.c','.github/workflows/gtk-extended.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  extended:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [trixie, sid]
+        variant: [baseline, serial-gc, serial-jit, no-webgl, no-media, no-both]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Permit nested sandbox namespaces for trusted fixtures
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile kaarne-ci-container flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/kaarne-ci-container
+          sudo apparmor_parser -r /etc/apparmor.d/kaarne-ci-container
+      - name: Build GTK probe and run constrained fixtures
+        env:
+          SUITE: ${{ matrix.suite }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          mkdir -p results
+          opts=(--security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined)
+          docker run --name kw-setup -v "$PWD:/src:ro" "debian:$SUITE" sh -ec '
+            apt-get update
+            apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev python3 xvfb xauth dbus-daemon bubblewrap fonts-dejavu-core libgl1-mesa-dri gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+            cc -std=c11 -Wall -Wextra -Werror -Wno-deprecated-declarations -Os -g0 -fPIE -pie -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now /src/tests/gtk_extended_probe.c -o /usr/local/bin/probe-gtk $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1)
+            python3 -c "import ast; ast.parse(open(\"/src/tests/gtk_extended.py\").read())"
+            useradd -m tester
+            install -d -m700 -o tester -g tester /tmp/xdg-runtime
+            dpkg-query -W libwebkit2gtk-4.1-0
+          '
+          docker commit kw-setup kw-extended >/dev/null
+          docker rm kw-setup
+          set +e
+          for budget in 160 144; do
+            docker run --name kw-extended-test --memory="${budget}m" --memory-swap="${budget}m" --cpus=1 "${opts[@]}" --user tester -e XDG_RUNTIME_DIR=/tmp/xdg-runtime -v "$PWD:/src:ro" kw-extended \
+              dbus-run-session -- xvfb-run -a -s '-screen 0 758x944x24' python3 -B /src/tests/gtk_extended.py /usr/local/bin/probe-gtk --variant "$VARIANT" | tee "results/$budget.jsonl"
+            rc=${PIPESTATUS[0]}
+            docker inspect --format '{{json .State}}' kw-extended-test > "results/$budget-state.json"
+            docker rm -f kw-extended-test
+            printf '%s\n' "$rc" > "results/$budget-exit.txt"
+          done
+          # OOM in a stress test is a measured outcome, but report failed jobs explicitly.
+          test "$(cat results/160-exit.txt)" = 0 && test "$(cat results/144-exit.txt)" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extended-${{ matrix.suite }}-${{ matrix.variant }}
+          path: results/
+          if-no-files-found: warn

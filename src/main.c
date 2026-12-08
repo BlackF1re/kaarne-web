@@ -55,7 +55,7 @@ static char *record_path;
 static gboolean reduce_motion;
 static unsigned downloads;
 static gboolean auto_unload, restore_sessions=TRUE, restoring, closing_window;
-static guint session_timer, pressure_timer, context_timer;
+static guint session_timer, pressure_timer, context_timer, records_timer;
 static void maybe_release_context(void);
 static char *session_path;
 static GQueue recently_closed=G_QUEUE_INIT;
@@ -153,6 +153,7 @@ static void free_tab(gpointer p) {
     g_free(t->site);g_free(t->uri); g_free(t->title); g_free(t);
 }
 static void save_records(void) {
+    if(records_timer){g_source_remove(records_timer);records_timer=0;}
     gsize n=0; char *s=g_key_file_to_data(records,&n,NULL);
     GError *e=NULL;
     if(!g_file_set_contents_full(record_path,s,n,G_FILE_SET_CONTENTS_CONSISTENT,0600,&e)) {
@@ -160,27 +161,38 @@ static void save_records(void) {
     }
     g_free(s);
 }
+/* History writes are coalesced on slow flash. Explicit changes to bookmarks,
+ * preferences and history removal still persist immediately. */
+static gboolean flush_history(gpointer p){
+    (void)p;records_timer=0;save_records();return G_SOURCE_REMOVE;
+}
 static void remember(const char *key,const char *uri) {
     if(!web_uri(uri)) return;
     gsize n=0; char **old=g_key_file_get_string_list(records,"Browser",key,&n,NULL);
+    if(n && !g_strcmp0(old[0],uri)){g_strfreev(old);return;}
     GPtrArray *list=g_ptr_array_new(); g_ptr_array_add(list,(gpointer)uri);
     for(gsize i=0;i<n && list->len<MAX_RECORDS;i++)
         if(web_uri(old[i]) && strcmp(old[i],uri)) g_ptr_array_add(list,old[i]);
     g_key_file_set_string_list(records,"Browser",key,(const char *const *)list->pdata,list->len);
-    save_records(); g_ptr_array_unref(list); g_strfreev(old);
+    if(!strcmp(key,"History")){
+        if(!records_timer)records_timer=g_timeout_add_seconds(5,flush_history,NULL);
+    }else save_records();
+    g_ptr_array_unref(list); g_strfreev(old);
 }
 static void refresh(Tab *t,gboolean force) {
     if(t->view) {
         const char *u=webkit_web_view_get_uri(t->view), *s=webkit_web_view_get_title(t->view);
-        if(u) { g_free(t->uri); t->uri=g_strdup(u); }
-        if(s && *s) { g_free(t->title); t->title=g_strdup(s); }
+        if(u && g_strcmp0(u,t->uri)) { g_free(t->uri); t->uri=g_strdup(u); }
+        if(s && *s && g_strcmp0(s,t->title)) { g_free(t->title); t->title=g_strdup(s); }
     }
     const char *s=t->title && *t->title?t->title:(t->uri && strcmp(t->uri,"about:blank")?t->uri:"New tab");
     char *caption=t->view || (!t->session && !web_uri(t->uri))?g_strdup(s):g_strdup_printf("[sleep] %s",s);
-    gtk_label_set_text(GTK_LABEL(t->label),caption); g_free(caption);
+    if(g_strcmp0(gtk_label_get_text(GTK_LABEL(t->label)),caption))gtk_label_set_text(GTK_LABEL(t->label),caption);
+    g_free(caption);
     if(t==active() || force) {
-        if(force || !gtk_widget_has_focus(address))
-            gtk_entry_set_text(GTK_ENTRY(address),t->uri && strcmp(t->uri,"about:blank")?t->uri:"");
+        const char *entry_uri=t->uri && strcmp(t->uri,"about:blank")?t->uri:"";
+        if((force || !gtk_widget_has_focus(address)) && g_strcmp0(gtk_entry_get_text(GTK_ENTRY(address)),entry_uri))
+            gtk_entry_set_text(GTK_ENTRY(address),entry_uri);
         gtk_widget_set_sensitive(back,t->view && webkit_web_view_can_go_back(t->view));
         gtk_widget_set_sensitive(forward,t->view && webkit_web_view_can_go_forward(t->view));
         update_security(t);
@@ -188,9 +200,13 @@ static void refresh(Tab *t,gboolean force) {
         else gtk_window_set_title(GTK_WINDOW(win),s);
         if(reload_button) {
             GtkWidget *image=gtk_bin_get_child(GTK_BIN(reload_button));
-            g_object_set_data(G_OBJECT(image),"kw-icon",(gpointer)(t->view && webkit_web_view_is_loading(t->view)?"stop":"reload"));
-            gtk_widget_queue_draw(image);
-            gtk_widget_set_tooltip_text(reload_button,t->view && webkit_web_view_is_loading(t->view)?"Stop loading":"Reload");
+            gboolean loading=t->view && webkit_web_view_is_loading(t->view);
+            const char *icon=loading?"stop":"reload";
+            if(g_strcmp0(g_object_get_data(G_OBJECT(image),"kw-icon"),icon)){
+                g_object_set_data(G_OBJECT(image),"kw-icon",(gpointer)icon);
+                gtk_widget_queue_draw(image);
+                gtk_widget_set_tooltip_text(reload_button,loading?"Stop loading":"Reload");
+            }
         }
     }
 }
@@ -686,7 +702,7 @@ static gboolean window_delete(GtkWidget *w,GdkEvent *e,gpointer p){
     if(filters_busy)return TRUE;
     if(downloads && !confirm("Downloads are running. Quit anyway?"))return TRUE;
     if(live()>0 && !confirm("Close browser? Unsaved forms and active page state may be lost."))return TRUE;
-    save_session();closing_window=TRUE;return FALSE;
+    save_session();if(records_timer)save_records();closing_window=TRUE;return FALSE;
 }
 static gboolean key_pressed(GtkWidget *w,GdkEventKey *e,gpointer p){
     (void)w;(void)p;const char *cmd=NULL;
@@ -843,6 +859,7 @@ int main(int argc,char **argv){
     app=gtk_application_new("io.github.blackf1re.KaarneWeb",G_APPLICATION_HANDLES_COMMAND_LINE);
     g_signal_connect(app,"startup",G_CALLBACK(startup),NULL);g_signal_connect(app,"command-line",G_CALLBACK(launch),NULL);
     int rc=g_application_run(G_APPLICATION(app),argc,argv);
+    if(records_timer)save_records();
     if(session_timer)g_source_remove(session_timer);
     if(pressure_timer)g_source_remove(pressure_timer);
     if(context_timer)g_source_remove(context_timer);

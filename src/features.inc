@@ -56,6 +56,7 @@ static void restore_session(void){
     int n=CLAMP(g_key_file_get_integer(file,"Session","Count",NULL),0,MAX_TABS);
     int sel=g_key_file_get_integer(file,"Session","Active",NULL);
     restoring=TRUE;
+    gsize budget=2*1024*1024;
     for(int i=0;i<n;i++){
         char *group=g_strdup_printf("Tab%d",i),*uri=g_key_file_get_string(file,group,"URL",NULL);
         if(uri && (web_uri(uri)||!strcmp(uri,"about:blank"))){
@@ -72,7 +73,7 @@ static void restore_session(void){
                 char *encoded=g_key_file_get_string(file,group,"State",NULL);
                 if(encoded && strlen(encoded)<=350000){
                     gsize size=0;guchar *raw=g_base64_decode(encoded,&size);
-                    if(size && size<=256*1024)t->serialized=g_bytes_new_take(raw,size);
+                    if(size && size<=256*1024 && size<=budget){budget-=size;t->serialized=g_bytes_new_take(raw,size);}
                     else g_free(raw);
                 }
                 g_free(encoded);
