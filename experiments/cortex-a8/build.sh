@@ -1,0 +1,84 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -euo pipefail
+version=2.54.4
+sha=de57254e61b024d60f2a17455c7bcee50722a118f2b623afa0ad42ad1d2c0b6d
+profile="${1:-o2}"
+phase="${2:-build}"
+case "$profile" in o2) opt=-O2;; os) opt=-Os;; *) exit 2;; esac
+case "$phase" in configure|build) ;; *) exit 2;; esac
+prefix="/opt/kaarne-web-engine/$version-cortex-a8-$profile"
+mkdir -p /work /out
+cd /work
+cp /opt/sysroot/target-packages.tsv /out/
+{
+    clang-19 --version
+    arm-linux-gnueabihf-ld --version | head -1
+    cmake --version
+    nproc
+    cat /proc/meminfo
+} > /out/toolchain.txt
+curl --fail --location --retry 3 --proto '=https' -o "webkitgtk-$version.tar.xz" "https://webkitgtk.org/releases/webkitgtk-$version.tar.xz"
+printf '%s  %s\n' "$sha" "webkitgtk-$version.tar.xz" | sha256sum -c -
+tar -xf "webkitgtk-$version.tar.xz"
+src="/work/webkitgtk-$version"
+# Validate target compiler and linker before configuring a multi-million-line project.
+printf 'int main(void){return 0;}\n' >/work/abi.c
+clang-19 --target=arm-linux-gnueabihf --gcc-toolchain=/usr --sysroot=/opt/sysroot -mcpu=cortex-a8 -mfpu=neon -mfloat-abi=hard -mthumb -fuse-ld=lld /work/abi.c -o /work/abi
+arm-linux-gnueabihf-readelf -h -A /work/abi | tee /out/abi.txt
+qemu-arm -cpu cortex-a8 -L /opt/sysroot /work/abi
+cmake -S "$src" -B /work/build -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE=/recipe/toolchain.cmake \
+    -DPORT=GTK -DUSE_GTK4=OFF -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_LIBEXECDIR=libexec \
+    -DCMAKE_INSTALL_RPATH="$prefix/lib" -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+    -DCMAKE_C_FLAGS_RELEASE="$opt -DNDEBUG -g0" -DCMAKE_CXX_FLAGS_RELEASE="$opt -DNDEBUG -g0" \
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DENABLE_X11_TARGET=ON -DENABLE_WAYLAND_TARGET=OFF -DENABLE_QUARTZ_TARGET=OFF \
+    -DENABLE_DOCUMENTATION=OFF -DENABLE_INTROSPECTION=OFF -DENABLE_MINIBROWSER=OFF \
+    -DENABLE_WEBDRIVER=OFF -DENABLE_GAMEPAD=OFF -DENABLE_SPEECH_SYNTHESIS=OFF \
+    -DUSE_LIBBACKTRACE=OFF -DUSE_SYSPROF_CAPTURE=OFF \
+    -DENABLE_BUBBLEWRAP_SANDBOX=ON -DBWRAP_EXECUTABLE=/usr/bin/bwrap -DDBUS_PROXY_EXECUTABLE=/usr/bin/xdg-dbus-proxy \
+    -DENABLE_JIT=ON -DENABLE_WEBASSEMBLY=ON -DENABLE_WEBGL=ON \
+    -DENABLE_VIDEO=ON -DENABLE_WEB_AUDIO=ON -DENABLE_PDFJS=ON \
+    -DUSE_MIMALLOC=ON -DUSE_SYSTEM_MALLOC=OFF \
+    2>&1 | tee /out/configure.log
+cp /work/build/CMakeCache.txt /out/
+# Fail rather than silently publish a build with missing required functionality.
+for feature in ENABLE_JIT ENABLE_WEBASSEMBLY ENABLE_WEBGL ENABLE_VIDEO ENABLE_WEB_AUDIO ENABLE_PDFJS ENABLE_BUBBLEWRAP_SANDBOX USE_MIMALLOC; do
+    grep -Eq "^${feature}:[^=]+=ON$" /work/build/CMakeCache.txt || { echo "Missing feature: $feature"; exit 1; }
+done
+grep -Eq '^ARM_THUMB2_DETECTED:INTERNAL=1$' /work/build/CMakeCache.txt
+python3 - <<'PY'
+import json
+data=json.load(open('/work/build/compile_commands.json'))
+for needle in ('-mcpu=cortex-a8','-mfpu=neon','-mfloat-abi=hard','-mthumb'):
+    assert any(needle in x.get('command','') for x in data), needle
+print('Cortex-A8 compile flags present')
+PY
+if [ "$phase" = configure ]; then exit 0; fi
+cmake --build /work/build --parallel "${JOBS:-2}" 2>&1 | tee /out/build.log
+DESTDIR=/work/stage cmake --install /work/build --strip 2>&1 | tee /out/install.log
+lib="/work/stage$prefix/lib"
+webkit=$(find "$lib" -type f -name 'libwebkit2gtk-4.1.so.*' -print -quit)
+jsc=$(find "$lib" -type f -name 'libjavascriptcoregtk-4.1.so.*' -print -quit)
+test -n "$webkit" && test -n "$jsc"
+{
+    for elf in "$webkit" "$jsc"; do
+        arm-linux-gnueabihf-readelf -h -A -d "$elf"
+        size=$(stat -c %s "$elf")
+        printf 'File bytes: %s %s\n' "$size" "$elf"
+    done
+} > /out/engine-elf.txt
+# Test the actual custom JSC library under a Cortex-A8 CPU model, not performance.
+clang-19 --target=arm-linux-gnueabihf --gcc-toolchain=/usr --sysroot=/opt/sysroot \
+    -mcpu=cortex-a8 -mfpu=neon -mfloat-abi=hard -mthumb -fuse-ld=lld \
+    -I"/work/stage$prefix/include/webkitgtk-4.1" /recipe/jsc-smoke.c \
+    -L"$lib" -Wl,-rpath-link,"$lib" -ljavascriptcoregtk-4.1 -o /work/jsc-smoke
+qemu-arm -cpu cortex-a8 -L /opt/sysroot -E "LD_LIBRARY_PATH=$lib" /work/jsc-smoke | tee /out/jsc-smoke.txt
+# Isolated prefix, never replace Debian libraries. Includes sources/licenses notice below.
+install -d "/work/stage$prefix/share/kaarne-engine"
+cp /out/target-packages.tsv /out/CMakeCache.txt /out/engine-elf.txt "/work/stage$prefix/share/kaarne-engine/"
+printf 'Upstream source: https://webkitgtk.org/releases/webkitgtk-%s.tar.xz\nSHA256: %s\n' "$version" "$sha" > "/work/stage$prefix/share/kaarne-engine/SOURCE"
+tar --numeric-owner --owner=0 --group=0 -C /work/stage -cf - "opt/kaarne-web-engine/$version-cortex-a8-$profile" | zstd -T2 -5 -o "/out/webkitgtk-$version-cortex-a8-$profile.tar.zst"
+(cd /out && sha256sum *.tar.zst > SHA256SUMS)

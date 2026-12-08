@@ -1,0 +1,49 @@
+name: Cortex-A8 WebKitGTK
+on:
+  pull_request:
+    paths: ['experiments/cortex-a8/**','.github/workflows/cortex-a8-engine.yml']
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Compiler optimization profile
+        type: choice
+        options: [o2, os]
+        default: o2
+      phase:
+        description: Configure only or compile full engine
+        type: choice
+        options: [build, configure]
+        default: build
+permissions:
+  contents: read
+concurrency:
+  group: cortex-a8-engine-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Build ARMhf sysroot and native cross compiler image
+        run: |
+          df -h
+          docker build --progress=plain -f experiments/cortex-a8/Dockerfile -t kw-cortex-a8 .
+          df -h
+      - name: Compile WebKitGTK for Cortex-A8
+        env:
+          PROFILE: ${{ inputs.profile || 'o2' }}
+          PHASE: ${{ inputs.phase || 'build' }}
+        run: |
+          mkdir -p out
+          docker run --rm -e JOBS=2 -v "$PWD/out:/out" kw-cortex-a8 "$PROFILE" "$PHASE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webkitgtk-cortex-a8-${{ inputs.profile || 'o2' }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 14
