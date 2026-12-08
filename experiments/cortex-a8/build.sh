@@ -22,6 +22,7 @@ curl --fail --location --retry 3 --proto '=https' -o "webkitgtk-$version.tar.xz"
 printf '%s  %s\n' "$sha" "webkitgtk-$version.tar.xz" | sha256sum -c -
 tar -xf "webkitgtk-$version.tar.xz"
 src="/work/webkitgtk-$version"
+python3 /recipe/low-ram.py "$src" | tee /out/low-ram.patch
 # Validate target compiler and linker before configuring a multi-million-line project.
 printf 'int main(void){return 0;}\n' >/work/abi.c
 clang-19 --target=arm-linux-gnueabihf --gcc-toolchain=/usr --sysroot=/opt/sysroot -mcpu=cortex-a8 -mfpu=neon -mfloat-abi=hard -mthumb -fuse-ld=lld /work/abi.c -o /work/abi

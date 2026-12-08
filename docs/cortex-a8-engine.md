@@ -24,3 +24,7 @@ The archive is staged under /opt/kaarne-web-engine/2.54.4-cortex-a8-o2, with its
 ## Acceptance
 
 Compare stock Debian WebKitGTK on the same ARMhf rootfs and tuned engine at identical viewport, software rendering, content policy and cache state. Run simple, DOM, canvas, combined and modern web API fixtures; then representative websites. Record PSS and peak system memory, OOM, CPU/latency, zram and native touch. Compare complete browser process trees, not library sizes. Target <=125 MiB PSS for simple pages; 256 MiB hardware acceptance remains mandatory.
+
+## Low-RAM process policy
+
+The version-specific source patch skips speculative WebProcess prewarming on GTK devices with <=320 MiB physical RAM. Normal process creation, process swapping, site isolation and sandbox are unchanged. No extra process is reserved merely to accelerate future navigation; cold navigation can take longer. The patch is emitted as an artifact and must be reapplied/reviewed for each engine update. Upstream DocumentViewer cache model already disables back/forward page cache, caps the object cache at 8 MiB on systems below 512 MiB and disables disk HTTP cache. A small disk cache (DocumentBrowser with page cache disabled) is a separate candidate for reducing repeated network and decode costs; benchmark before changing defaults. Neither option imposes a total RAM cap.
