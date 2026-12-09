@@ -32,7 +32,7 @@ HTML = b"""<!doctype html><meta charset="utf-8">
  if (repeat && (!stored || !cookie)) throw Error('profile did not persist');
  localStorage.setItem('kaarne-test','ok');
  document.cookie='kaarne-test=ok; Max-Age=3600; Path=/; SameSite=Lax';
- document.title = privateFixture ? 'KW_PRIVATE_OK' : repeat ? 'KW_PROFILE_OK' : 'KW_RENDER_OK';
+ document.title = privateFixture ? 'KW_PRIVATE_OK' : repeat ? 'KW_PROFILE_OK' : location.pathname.endsWith('/second') ? 'KW_SECOND_OK' : 'KW_RENDER_OK';
 })().catch(e => { document.title='KW_FAIL'; document.body.textContent=e.message; });
 </script>"""
 REQUESTS = []
@@ -110,6 +110,57 @@ def run(browser,url,title,env,label,expect_web,restore=False):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+def compact_lifecycle(browser,url,env):
+    """One live slot, explicit unload, tab replacement and URL-only restart."""
+    proc=subprocess.Popen([browser,url+'/js-only/first'],env=env)
+    try:
+        wid=find_window(proc,'^KW_RENDER_OK$')
+        time.sleep(1)
+        key(wid,'ctrl+shift+u')
+        dialog=find_window(proc,'^Confirm action$',10)
+        key(dialog,'alt+p')
+        until=time.monotonic()+35
+        while time.monotonic()<until:
+            renderers=[]
+            for pid in children(proc.pid):
+                try:
+                    if (Path('/proc')/str(pid)/'comm').read_text().startswith('WebKitWebProc'):
+                        renderers.append(pid)
+                except OSError:
+                    pass
+            if not renderers:break
+            time.sleep(.5)
+        else:
+            raise RuntimeError('explicit unload retained a renderer')
+        before=REQUESTS.count('/js-only/first')
+        key(wid,'F5')
+        until=time.monotonic()+30
+        while REQUESTS.count('/js-only/first')==before and time.monotonic()<until:time.sleep(.25)
+        if REQUESTS.count('/js-only/first')==before:raise RuntimeError('unloaded tab not restored')
+        wid=find_window(proc,'^KW_RENDER_OK$')
+        key(wid,'ctrl+t')
+        wid=find_window(proc,'^New tab$')
+        key(wid,'ctrl+l')
+        subprocess.run(['xdotool','type','--clearmodifiers',url+'/js-only/second'],check=True,timeout=10)
+        key(wid,'Return')
+        wid=find_window(proc,'^KW_SECOND_OK$')
+        key(wid,'ctrl+Tab')
+        wid=find_window(proc,'^KW_RENDER_OK$')
+        time.sleep(2)
+        key(wid,'ctrl+q')
+        dialog=find_window(proc,'^Confirm action$',10)
+        key(dialog,'alt+p')
+        if proc.wait(timeout=20)!=0:raise RuntimeError('compact quit failed')
+        state=(Path(env['XDG_DATA_HOME'])/'kaarne-web'/'session.ini').read_text()
+        if 'State=' in state or '/js-only/first' not in state or '/js-only/second' not in state:
+            raise RuntimeError('session must retain URLs, not serialized form state')
+        print('Compact lifecycle and URL-only session: PASS',flush=True)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
 
 def remote_and_private(browser,url,env):
     """Check desktop forwarding, single process ownership, and private storage."""
@@ -229,6 +280,7 @@ def main():
                     run(browser,None,'^KW_PROFILE_OK$',env,'lazy-session',False,restore=True)
                     crash_recovery(browser,url,profile(directory,'crash','EInk=true'))
                     remote_and_private(browser,url,profile(directory,'remote','EInk=true'))
+                    compact_lifecycle(browser,url,dict(profile(directory,'compact','EInk=true\nAutoUnload=true'),KAARNE_WEB_MEMORY_PROFILE='compact',KAARNE_WEB_JSC_PROFILE='compact'))
                 if mode in ('all','eink'):
                     env=profile(directory,'eink','EInk=true\nReduceMotion=true')
                     run(browser,url+'/first','^KW_RENDER_OK$',env,'eink-page',True)

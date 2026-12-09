@@ -77,6 +77,10 @@ static __typeof__(&webkit_web_view_go_forward) kw_webkit_web_view_go_forward;
 static __typeof__(&webkit_web_view_go_to_back_forward_list_item) kw_webkit_web_view_go_to_back_forward_list_item;
 static __typeof__(&webkit_web_view_is_loading) kw_webkit_web_view_is_loading;
 static __typeof__(&webkit_web_view_is_playing_audio) kw_webkit_web_view_is_playing_audio;
+static __typeof__(&webkit_navigation_policy_decision_get_navigation_action) kw_webkit_navigation_policy_decision_get_navigation_action;
+static __typeof__(&webkit_navigation_action_get_navigation_type) kw_webkit_navigation_action_get_navigation_type;
+static __typeof__(&webkit_policy_decision_ignore) kw_webkit_policy_decision_ignore;
+static __typeof__(&webkit_navigation_policy_decision_get_type) kw_webkit_navigation_policy_decision_get_type;
 static __typeof__(&webkit_navigation_action_is_user_gesture) kw_webkit_navigation_action_is_user_gesture;
 static __typeof__(&webkit_web_view_load_uri) kw_webkit_web_view_load_uri;
 static __typeof__(&webkit_web_view_reload) kw_webkit_web_view_reload;
@@ -270,6 +274,14 @@ static gboolean engine_load(void){
     if(!kw_webkit_web_view_is_loading){g_printerr("Missing WebKitGTK API: webkit_web_view_is_loading\n");goto fail;}
     kw_webkit_web_view_is_playing_audio=(__typeof__(kw_webkit_web_view_is_playing_audio))dlsym(handle,"webkit_web_view_is_playing_audio");
     if(!kw_webkit_web_view_is_playing_audio){g_printerr("Missing WebKitGTK API: webkit_web_view_is_playing_audio\n");goto fail;}
+    kw_webkit_navigation_policy_decision_get_navigation_action=(__typeof__(kw_webkit_navigation_policy_decision_get_navigation_action))dlsym(handle,"webkit_navigation_policy_decision_get_navigation_action");
+    if(!kw_webkit_navigation_policy_decision_get_navigation_action){g_printerr("Missing WebKitGTK API: webkit_navigation_policy_decision_get_navigation_action\n");goto fail;}
+    kw_webkit_navigation_action_get_navigation_type=(__typeof__(kw_webkit_navigation_action_get_navigation_type))dlsym(handle,"webkit_navigation_action_get_navigation_type");
+    if(!kw_webkit_navigation_action_get_navigation_type){g_printerr("Missing WebKitGTK API: webkit_navigation_action_get_navigation_type\n");goto fail;}
+    kw_webkit_policy_decision_ignore=(__typeof__(kw_webkit_policy_decision_ignore))dlsym(handle,"webkit_policy_decision_ignore");
+    if(!kw_webkit_policy_decision_ignore){g_printerr("Missing WebKitGTK API: webkit_policy_decision_ignore\n");goto fail;}
+    kw_webkit_navigation_policy_decision_get_type=(__typeof__(kw_webkit_navigation_policy_decision_get_type))dlsym(handle,"webkit_navigation_policy_decision_get_type");
+    if(!kw_webkit_navigation_policy_decision_get_type){g_printerr("Missing WebKitGTK API: webkit_navigation_policy_decision_get_type\n");goto fail;}
     kw_webkit_navigation_action_is_user_gesture=(__typeof__(kw_webkit_navigation_action_is_user_gesture))dlsym(handle,"webkit_navigation_action_is_user_gesture");
     if(!kw_webkit_navigation_action_is_user_gesture){g_printerr("Missing WebKitGTK API: webkit_navigation_action_is_user_gesture\n");goto fail;}
     kw_webkit_web_view_load_uri=(__typeof__(kw_webkit_web_view_load_uri))dlsym(handle,"webkit_web_view_load_uri");
@@ -419,6 +431,10 @@ fail:
 #define webkit_web_view_go_to_back_forward_list_item kw_webkit_web_view_go_to_back_forward_list_item
 #define webkit_web_view_is_loading kw_webkit_web_view_is_loading
 #define webkit_web_view_is_playing_audio kw_webkit_web_view_is_playing_audio
+#define webkit_navigation_policy_decision_get_navigation_action kw_webkit_navigation_policy_decision_get_navigation_action
+#define webkit_navigation_action_get_navigation_type kw_webkit_navigation_action_get_navigation_type
+#define webkit_policy_decision_ignore kw_webkit_policy_decision_ignore
+#define webkit_navigation_policy_decision_get_type kw_webkit_navigation_policy_decision_get_type
 #define webkit_navigation_action_is_user_gesture kw_webkit_navigation_action_is_user_gesture
 #define webkit_web_view_load_uri kw_webkit_web_view_load_uri
 #define webkit_web_view_reload kw_webkit_web_view_reload

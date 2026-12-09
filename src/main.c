@@ -65,7 +65,7 @@ static unsigned downloads;
 static gboolean auto_unload, restore_sessions=TRUE, restoring, closing_window;
 static guint session_timer, pressure_timer, context_timer, records_timer;
 static void maybe_release_context(void);
-static char *session_path;
+static char *session_path,*session_digest;
 static GQueue recently_closed=G_QUEUE_INIT;
 static void schedule_session(void);
 static void save_session(void);
@@ -111,6 +111,7 @@ static gboolean confirm(const char *s);
 static void command(GtkWidget *w,gpointer data);
 static gboolean ensure_context(void);
 static void unload(Tab *t);
+static gboolean can_release(Tab *t);
 static gboolean web_uri(const char *s) {
     if (!s) return FALSE;
     GUri *u=g_uri_parse(s,G_URI_FLAGS_NONE,NULL);
@@ -340,7 +341,18 @@ static void apply_profile(Tab *t) {
     apply_motion(t);
 }
 static gboolean policy(WebKitWebView *v,WebKitPolicyDecision *d,WebKitPolicyDecisionType type,Tab *t) {
-    (void)v;(void)t;
+    (void)v;
+    if(type==WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION){
+        WebKitNavigationAction *action=webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(d));
+        if(webkit_navigation_action_get_navigation_type(action)==WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED){
+            GtkWidget *page=g_object_ref(t->page);
+            gboolean ok=t==active() && confirm("Resubmit the previous form? This may repeat a purchase, message or other action.");
+            if(!win || closing_window || gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page)<0)ok=FALSE;
+            else {Tab *current=g_object_get_data(G_OBJECT(page),"tab");if(current->view!=v || current!=active())ok=FALSE;}
+            g_object_unref(page);
+            if(!ok){webkit_policy_decision_ignore(d);return TRUE;}
+        }
+    }
     if(type==WEBKIT_POLICY_DECISION_TYPE_RESPONSE &&
        !webkit_response_policy_decision_is_mime_type_supported(WEBKIT_RESPONSE_POLICY_DECISION(d))) {
         webkit_policy_decision_download(d);return TRUE;
@@ -406,13 +418,14 @@ static void setup(Tab *t,WebKitWebView *related) {
     if(related)g_signal_connect(t->view,"ready-to-show",G_CALLBACK(ready),t);
     else gtk_widget_show(GTK_WIDGET(t->view));
 }
-static gboolean can_unload(Tab *t){
-    return t && t->view && t!=active() && !t->pinned && !downloads &&
+static gboolean can_release(Tab *t){
+    return t && t->view && !t->crashed && !t->pinned && !downloads &&
         !webkit_web_view_is_loading(t->view) && !webkit_web_view_is_playing_audio(t->view) &&
         webkit_web_view_get_camera_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
         webkit_web_view_get_microphone_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
         webkit_web_view_get_display_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE;
 }
+static gboolean can_unload(Tab *t){return t!=active() && can_release(t);}
 static gboolean has_room(gboolean ask) {
     guint64 avail=available_kib();
     gboolean pressure=low_memory && avail>0 && avail<(live()>0?40:20)*1024;
@@ -445,7 +458,10 @@ static void unload(Tab *t) {
      * session objects indefinitely. Restore by URL if the budget is exhausted. */
     if(t->session){webkit_web_view_session_state_unref(t->session);t->session=NULL;}
     g_clear_pointer(&t->serialized,g_bytes_unref);
-    WebKitWebViewSessionState *state=t->crashed?NULL:webkit_web_view_get_session_state(t->view);
+    guint64 avail=low_memory?available_kib():0;
+    /* Avoid transient serialization allocations during acute pressure.
+       Never persist opaque state to disk. */
+    WebKitWebViewSessionState *state=t->crashed || (avail && avail<20*1024)?NULL:webkit_web_view_get_session_state(t->view);
     if(state){
         GBytes *bytes=webkit_web_view_session_state_serialize(state);
         webkit_web_view_session_state_unref(state);
@@ -470,9 +486,13 @@ static gboolean resume(Tab *t,gboolean load_current) {
     if(t->view)return TRUE;
     GtkWidget *page=g_object_ref(t->page);
     gboolean room=has_room(TRUE);
-    int index=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);g_object_unref(page);
-    if(!room || index<0 || !ensure_context())return FALSE;
-    t=tab_at(index);setup(t,NULL);
+    if(!room || !win || closing_window || gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page)<0 || !ensure_context()){
+        g_object_unref(page);return FALSE;
+    }
+    if(!win || closing_window || gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page)<0){g_object_unref(page);return FALSE;}
+    t=g_object_get_data(G_OBJECT(page),"tab");g_object_unref(page);
+    if(t->view)return TRUE;
+    setup(t,NULL);
     if(t->serialized){
         t->session=webkit_web_view_session_state_new(t->serialized);
         g_bytes_unref(t->serialized);t->serialized=NULL;
@@ -558,7 +578,11 @@ static void navigate(const char *uri) {
     if(!t->view && !strcmp(uri,"about:blank") && !t->session && !web_uri(t->uri)){
         gtk_widget_grab_focus(address);return;
     }
-    if(filters_busy || !resume(t,FALSE))return;
+    GtkWidget *page=g_object_ref(t->page);
+    gboolean resumed=!filters_busy && resume(t,FALSE);
+    t=win && !closing_window && gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page)>=0?g_object_get_data(G_OBJECT(page),"tab"):NULL;
+    g_object_unref(page);
+    if(!resumed || !t || t!=active() || !t->view)return;
     apply_site(t,uri);
     gtk_widget_grab_focus(GTK_WIDGET(t->view));
     webkit_web_view_load_uri(t->view,uri);
@@ -673,6 +697,13 @@ static void command(GtkWidget *w,gpointer data) {
         if(downloads){msg("Wait for downloads to finish.");return;}
         if(confirm("Unload background tabs? Unsaved forms and live page state may be lost."))
             for(int i=0;i<count();i++)if(can_unload(tab_at(i)))unload(tab_at(i));
+    }else if(!strcmp(cmd,"suspend")){
+        if(!can_release(t)){msg("Cannot unload a protected, loading, recording, playing or downloading page.");return;}
+        GtkWidget *page=g_object_ref(t->page);
+        gboolean ok=confirm("Unload this page to free memory? The tab remains; unsaved forms and live state may be lost.");
+        t=win && !closing_window && gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page)>=0?g_object_get_data(G_OBJECT(page),"tab"):NULL;
+        if(ok && t==active() && can_release(t)){unload(t);msg("Page unloaded. Tap Restore tab or Reload to return.");}
+        g_object_unref(page);
     }else if(!strcmp(cmd,"reload")){
         if(t && !t->view){
             if(t->crashed || t->session || web_uri(t->uri))restore(t);
@@ -775,6 +806,7 @@ static gboolean key_pressed(GtkWidget *w,GdkEventKey *e,gpointer p){
         if(gdk_keyval_to_lower(e->keyval)==GDK_KEY_n)cmd="private";
         else if(gdk_keyval_to_lower(e->keyval)==GDK_KEY_t)cmd="reopen";
         else if(gdk_keyval_to_lower(e->keyval)==GDK_KEY_r)cmd="reader";
+        else if(gdk_keyval_to_lower(e->keyval)==GDK_KEY_u)cmd="suspend";
     }else if(modifiers==GDK_CONTROL_MASK && e->keyval==GDK_KEY_Tab){
         if(count()>1){
             gtk_notebook_set_current_page(GTK_NOTEBOOK(tabs),(gtk_notebook_get_current_page(GTK_NOTEBOOK(tabs))+1)%count());
@@ -944,5 +976,5 @@ int main(int argc,char **argv){
     if(context_timer)g_source_remove(context_timer);
     g_object_unref(app);if(context)g_object_unref(context);if(records)g_key_file_unref(records);
     if(download_items)g_ptr_array_unref(download_items);
-    filters_cleanup();g_queue_clear_full(&recently_closed,g_free);g_free(session_path);g_free(record_path);g_free(home_uri);return rc;
+    filters_cleanup();g_queue_clear_full(&recently_closed,g_free);g_free(session_path);g_free(session_digest);g_free(record_path);g_free(home_uri);return rc;
 }

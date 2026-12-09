@@ -92,3 +92,16 @@ and custom engines in fresh 144/160 MiB cgroups with the measured heap-min
 and no-WebGL policy. Custom failures fail the decoder VM gate. Stock
 failures remain visible as the control. This does not certify the custom
 engine for release; the independent Wasm gate stays red.
+
+Session privacy and compact lifecycle: WebKitGTK's serialized session
+format includes document state and HTTP bodies. Disk restoration now
+stores URL/title/content preferences only (normal and compact profiles),
+with old opaque State fields discarded on restore and rewritten. This
+is not secure erasure of existing flash blocks. In-memory unloaded tabs
+still retain bounded navigation state including WebKit scroll history,
+except under acute pressure. Restart no longer preserves opaque history
+or scroll position. Form resubmission requires explicit confirmation.
+Unload current page is an explicit menu/ Ctrl+Shift+U action; active
+media, capture, downloads and pinned tabs remain protected. Unchanged
+session files are not rewritten. The new compact UI fixture exercises
+unload, restoration, one-slot switching and URL-only persistence.

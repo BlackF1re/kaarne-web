@@ -13,9 +13,9 @@ static guint64 available_kib(void){
 }
 static void save_session(void){
     if(!tabs || !session_path || restoring || closing_window)return;
-    if(!restore_sessions){g_remove(session_path);return;}
+    if(!restore_sessions){g_remove(session_path);g_clear_pointer(&session_digest,g_free);return;}
     GKeyFile *file=g_key_file_new();
-    int n=0, selected=0;gsize budget=2*1024*1024;
+    int n=0, selected=0;
     for(int i=0;i<count();i++){
         Tab *t=tab_at(i);if(t->private_tab)continue;
         if(t==active())selected=n;
@@ -26,28 +26,22 @@ static void save_session(void){
         g_key_file_set_boolean(file,group,"Pinned",t->pinned);
         g_key_file_set_boolean(file,group,"Override",t->content_override);
         g_key_file_set_double(file,group,"Zoom",t->view?webkit_web_view_get_zoom_level(t->view):t->zoom);
-        /* Limit serialized opaque engine state to 256 KiB per tab. */
-        WebKitWebViewSessionState *state=t->view?(t->crashed?NULL:webkit_web_view_get_session_state(t->view)):t->session;
-        if(state || t->serialized){
-            GBytes *bytes=state?webkit_web_view_session_state_serialize(state):g_bytes_ref(t->serialized);
-            if(!bytes){if(t->view && state)webkit_web_view_session_state_unref(state);g_free(group);continue;}
-            gsize size=0;const guchar *raw=g_bytes_get_data(bytes,&size);
-            if(size && size<=256*1024 && size<=budget){
-                budget-=size;
-                char *encoded=g_base64_encode(raw,size);g_key_file_set_string(file,group,"State",encoded);g_free(encoded);
-            }
-            g_bytes_unref(bytes);if(t->view)webkit_web_view_session_state_unref(state);
-        }
+        /* The GTK session format includes document/form state and HTTP
+         * bodies. Keep it only in RAM for explicitly unloaded tabs, never
+         * write opaque serialized data to flash. Restart restores URLs. */
         g_free(group);
     }
     g_key_file_set_integer(file,"Session","ContentVersion",3);
     g_key_file_set_integer(file,"Session","Count",n);g_key_file_set_integer(file,"Session","Active",selected);
     gsize len=0;char *data=g_key_file_to_data(file,&len,NULL);
+    char *digest=g_compute_checksum_for_data(G_CHECKSUM_SHA256,(const guchar *)data,len);
     GError *error=NULL;
-    if(!g_file_set_contents_full(session_path,data,len,G_FILE_SET_CONTENTS_CONSISTENT,0600,&error)){
-        g_warning("Session save failed: %s",error->message);g_error_free(error);
+    if(g_strcmp0(digest,session_digest)){
+        if(!g_file_set_contents_full(session_path,data,len,G_FILE_SET_CONTENTS_CONSISTENT,0600,&error)){
+            g_warning("Session save failed: %s",error->message);g_error_free(error);
+        }else {g_free(session_digest);session_digest=g_strdup(digest);}
     }
-    g_free(data);g_key_file_unref(file);
+    g_free(digest);g_free(data);g_key_file_unref(file);
 }
 static gboolean session_timeout(gpointer p){(void)p;session_timer=0;if(win)save_session();return G_SOURCE_REMOVE;}
 static void schedule_session(void){
@@ -62,7 +56,7 @@ static void restore_session(void){
     int n=CLAMP(g_key_file_get_integer(file,"Session","Count",NULL),0,MAX_TABS);
     int sel=g_key_file_get_integer(file,"Session","Active",NULL);
     restoring=TRUE;
-    gsize budget=2*1024*1024;
+    gboolean legacy_state=FALSE;
     for(int i=0;i<n;i++){
         char *group=g_strdup_printf("Tab%d",i),*uri=g_key_file_get_string(file,group,"URL",NULL);
         if(uri && (web_uri(uri)||!strcmp(uri,"about:blank"))){
@@ -76,13 +70,7 @@ static void restore_session(void){
                 t->pinned=g_key_file_get_boolean(file,group,"Pinned",NULL);
                 t->content_override=g_key_file_get_boolean(file,group,"Override",NULL);
                 double z=g_key_file_get_double(file,group,"Zoom",NULL);if(z>=0.5 && z<=2.5)t->zoom=z;
-                char *encoded=g_key_file_get_string(file,group,"State",NULL);
-                if(encoded && strlen(encoded)<=350000){
-                    gsize size=0;guchar *raw=g_base64_decode(encoded,&size);
-                    if(size && size<=256*1024 && size<=budget){budget-=size;t->serialized=g_bytes_new_take(raw,size);}
-                    else g_free(raw);
-                }
-                g_free(encoded);
+                if(g_key_file_has_key(file,group,"State",NULL))legacy_state=TRUE;
                 gtk_widget_destroy(t->placeholder);t->placeholder=NULL;placeholder(t);refresh(t,FALSE);
             }
         }
@@ -90,6 +78,7 @@ static void restore_session(void){
     }
     if(count())gtk_notebook_set_current_page(GTK_NOTEBOOK(tabs),CLAMP(sel,0,count()-1));
     restoring=FALSE;g_key_file_unref(file);
+    if(legacy_state)save_session(); /* replace old session with URL-only metadata */
 }
 static gboolean memory_tick(gpointer p){
     (void)p;if(!win || !tabs || closing_window || !context)return G_SOURCE_CONTINUE;
@@ -109,7 +98,7 @@ static void memory_toggle(GtkToggleButton *button,gpointer p){
     if(!strcmp(key,"AutoUnload"))auto_unload=value;
     else restore_sessions=value;
     g_key_file_set_boolean(records,"Settings",key,value);save_records();
-    if(!restore_sessions)g_remove(session_path);else schedule_session();
+    if(!restore_sessions){g_remove(session_path);g_clear_pointer(&session_digest,g_free);}else schedule_session();
 }
 static void show_memory(void){
     GtkWidget *d=gtk_dialog_new_with_buttons("Memory and session",GTK_WINDOW(win),GTK_DIALOG_MODAL,"Close",GTK_RESPONSE_CLOSE,NULL);
@@ -291,19 +280,11 @@ static void reader_ready(GObject *o,GAsyncResult *res,gpointer p){
     }
     /* User explicitly requested reader. Ask before discarding live state.
        The GTK reader contains only the bounded text snapshot, no WebView. */
-    if(!downloads && !t->pinned && !webkit_web_view_is_loading(t->view) &&
-       !webkit_web_view_is_playing_audio(t->view) &&
-       webkit_web_view_get_camera_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
-       webkit_web_view_get_microphone_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
-       webkit_web_view_get_display_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE){
+    if(can_release(t)){
         gboolean release=confirm("Unload the original webpage while reading? Unsaved forms and live state may be lost. Reload to return.");
         t=win && tabs && gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page)>=0?g_object_get_data(G_OBJECT(page),"tab"):NULL;
         if(!t || t!=active() || G_OBJECT(t->view)!=o){g_free(text);g_object_unref(page);return;}
-        if(release && !downloads && !t->pinned && !webkit_web_view_is_loading(t->view) &&
-           !webkit_web_view_is_playing_audio(t->view) &&
-           webkit_web_view_get_camera_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
-           webkit_web_view_get_microphone_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
-           webkit_web_view_get_display_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE)unload(t);
+        if(release && can_release(t))unload(t);
     }
     g_object_unref(page);
     GtkWidget *d=gtk_dialog_new_with_buttons("Reader",GTK_WINDOW(win),GTK_DIALOG_MODAL,"Close",GTK_RESPONSE_CLOSE,NULL);

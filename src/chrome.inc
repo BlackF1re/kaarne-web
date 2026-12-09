@@ -145,6 +145,7 @@ static void show_menu(void){
     panel_row(body,"settings","Connection and permissions","site-info");divider(body);
     panel_row(body,"settings","Save page","save-page");divider(body);
     panel_row(body,"bookmark","Read as text / unload","reader");divider(body);
+    panel_row(body,"close","Unload current page","suspend");divider(body);
     panel_row(body,"settings","Saved login","passwords");divider(body);
     panel_row(body,"settings","Fullscreen","fullscreen");divider(body);
     panel_row(body,"settings","Settings","settings");
