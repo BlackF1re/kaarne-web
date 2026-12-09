@@ -138,3 +138,14 @@ Artifacts report actual ELF/installation size and feature list. Both
 reference and reader are built in separate jobs. ARM diagnostic VM checks
 core APIs and the absence of selected removed APIs, in addition to decoder
 and JS tests. No reduction in resident RAM is claimed until measured.
+
+Stock engine compact E Ink defaults now leave WebRTC and WebAudio off in
+addition to WebGL, while preserving ordinary audio/video and per-site
+settings. Turning RTC off also disables capture. Notifications are denied
+in compact E Ink; speculative link prefetch follows the existing option
+without disabling preload. Top-level PDF responses are routed to the
+existing download chooser even on stock WebKit, so the reader need not
+instantiate PDF.js. Open saved files through the desktop file manager;
+no downloaded file is executed or automatically opened. A smoke fixture
+checks the PDF chooser/cancellation. Existing saved website preferences
+are retained. These default changes do not imply measured RAM savings.

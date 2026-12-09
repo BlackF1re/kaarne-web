@@ -42,6 +42,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == '/pixel.svg':
             payload = b'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>'
             mime = 'image/svg+xml'
+        elif self.path == '/test.pdf':
+            payload=b'%PDF-1.4\n% test download fixture\n%%EOF\n'
+            mime='application/pdf'
         elif self.path == '/font.woff':
             payload = b'not a real font'
             mime = 'font/woff'
@@ -110,6 +113,29 @@ def run(browser,url,title,env,label,expect_web,restore=False):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+def pdf_download(browser,url,env):
+    proc=subprocess.Popen([browser,url+'/js-only/first'],env=env)
+    try:
+        wid=find_window(proc,'^KW_RENDER_OK$')
+        before=REQUESTS.count('/test.pdf')
+        key(wid,'ctrl+l')
+        subprocess.run(['xdotool','type','--clearmodifiers',url+'/test.pdf'],check=True,timeout=10)
+        key(wid,'Return')
+        chooser=find_window(proc,'^Save download$',30)
+        if REQUESTS.count('/test.pdf')==before:raise RuntimeError('PDF not requested')
+        key(chooser,'Escape')
+        time.sleep(2)
+        key(wid,'ctrl+q')
+        dialog=find_window(proc,'^Confirm action$',10)
+        key(dialog,'alt+p')
+        if proc.wait(timeout=20)!=0:raise RuntimeError('PDF download cancel/shutdown failed')
+        print('Compact PDF download instead of inline renderer: PASS',flush=True)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
 
 def compact_lifecycle(browser,url,env):
     """One live slot, explicit unload, tab replacement and URL-only restart."""
@@ -281,6 +307,7 @@ def main():
                     crash_recovery(browser,url,profile(directory,'crash','EInk=true'))
                     remote_and_private(browser,url,profile(directory,'remote','EInk=true'))
                     compact_lifecycle(browser,url,dict(profile(directory,'compact','EInk=true\nAutoUnload=true'),KAARNE_WEB_MEMORY_PROFILE='compact',KAARNE_WEB_JSC_PROFILE='compact'))
+                    pdf_download(browser,url,dict(profile(directory,'pdf','EInk=true'),KAARNE_WEB_MEMORY_PROFILE='compact'))
                 if mode in ('all','eink'):
                     env=profile(directory,'eink','EInk=true\nReduceMotion=true')
                     run(browser,url+'/first','^KW_RENDER_OK$',env,'eink-page',True)

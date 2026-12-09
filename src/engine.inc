@@ -21,6 +21,9 @@ static __typeof__(&webkit_notification_permission_request_get_type) kw_webkit_no
 static __typeof__(&webkit_permission_request_allow) kw_webkit_permission_request_allow;
 static __typeof__(&webkit_permission_request_deny) kw_webkit_permission_request_deny;
 static __typeof__(&webkit_policy_decision_download) kw_webkit_policy_decision_download;
+static __typeof__(&webkit_response_policy_decision_get_response) kw_webkit_response_policy_decision_get_response;
+static __typeof__(&webkit_response_policy_decision_is_main_frame_main_resource) kw_webkit_response_policy_decision_is_main_frame_main_resource;
+static __typeof__(&webkit_uri_response_get_mime_type) kw_webkit_uri_response_get_mime_type;
 static __typeof__(&webkit_response_policy_decision_is_mime_type_supported) kw_webkit_response_policy_decision_is_mime_type_supported;
 static __typeof__(&webkit_settings_get_user_agent) kw_webkit_settings_get_user_agent;
 static __typeof__(&webkit_settings_new) kw_webkit_settings_new;
@@ -162,6 +165,12 @@ static gboolean engine_load(void){
     if(!kw_webkit_permission_request_deny){g_printerr("Missing WebKitGTK API: webkit_permission_request_deny\n");goto fail;}
     kw_webkit_policy_decision_download=(__typeof__(kw_webkit_policy_decision_download))dlsym(handle,"webkit_policy_decision_download");
     if(!kw_webkit_policy_decision_download){g_printerr("Missing WebKitGTK API: webkit_policy_decision_download\n");goto fail;}
+    kw_webkit_response_policy_decision_get_response=(__typeof__(kw_webkit_response_policy_decision_get_response))dlsym(handle,"webkit_response_policy_decision_get_response");
+    if(!kw_webkit_response_policy_decision_get_response){g_printerr("Missing WebKitGTK API: webkit_response_policy_decision_get_response\n");goto fail;}
+    kw_webkit_response_policy_decision_is_main_frame_main_resource=(__typeof__(kw_webkit_response_policy_decision_is_main_frame_main_resource))dlsym(handle,"webkit_response_policy_decision_is_main_frame_main_resource");
+    if(!kw_webkit_response_policy_decision_is_main_frame_main_resource){g_printerr("Missing WebKitGTK API: webkit_response_policy_decision_is_main_frame_main_resource\n");goto fail;}
+    kw_webkit_uri_response_get_mime_type=(__typeof__(kw_webkit_uri_response_get_mime_type))dlsym(handle,"webkit_uri_response_get_mime_type");
+    if(!kw_webkit_uri_response_get_mime_type){g_printerr("Missing WebKitGTK API: webkit_uri_response_get_mime_type\n");goto fail;}
     kw_webkit_response_policy_decision_is_mime_type_supported=(__typeof__(kw_webkit_response_policy_decision_is_mime_type_supported))dlsym(handle,"webkit_response_policy_decision_is_mime_type_supported");
     if(!kw_webkit_response_policy_decision_is_mime_type_supported){g_printerr("Missing WebKitGTK API: webkit_response_policy_decision_is_mime_type_supported\n");goto fail;}
     kw_webkit_settings_get_user_agent=(__typeof__(kw_webkit_settings_get_user_agent))dlsym(handle,"webkit_settings_get_user_agent");
@@ -375,6 +384,9 @@ fail:
 #define webkit_permission_request_allow kw_webkit_permission_request_allow
 #define webkit_permission_request_deny kw_webkit_permission_request_deny
 #define webkit_policy_decision_download kw_webkit_policy_decision_download
+#define webkit_response_policy_decision_get_response kw_webkit_response_policy_decision_get_response
+#define webkit_response_policy_decision_is_main_frame_main_resource kw_webkit_response_policy_decision_is_main_frame_main_resource
+#define webkit_uri_response_get_mime_type kw_webkit_uri_response_get_mime_type
 #define webkit_response_policy_decision_is_mime_type_supported kw_webkit_response_policy_decision_is_mime_type_supported
 #define webkit_settings_get_user_agent kw_webkit_settings_get_user_agent
 #define webkit_settings_new kw_webkit_settings_new

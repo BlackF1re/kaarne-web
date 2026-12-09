@@ -26,7 +26,7 @@ typedef enum {
 #define FULL_CONTENT (JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|AUTOPLAY|FONTS|THIRD_SCRIPTS|THIRD_FRAMES|TRACKERS|SERVICE_WORKERS|SPECULATION_PREFETCH)
 #define DEFAULT_CONTENT (MOBILE|JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|FONTS|THIRD_SCRIPTS|THIRD_FRAMES|SERVICE_WORKERS)
 static guint default_content=DEFAULT_CONTENT;
-static guint recommended_content(void){return very_low_memory && eink?DEFAULT_CONTENT & ~WEBGL:DEFAULT_CONTENT;}
+static guint recommended_content(void){return very_low_memory && eink?DEFAULT_CONTENT & ~(WEBGL|WEBRTC|WEBAUDIO):DEFAULT_CONTENT;}
 static char *home_uri;
 static guint search_engine;
 static const char *search_prefixes[]={"https://duckduckgo.com/?q=","https://www.google.com/search?q=","https://www.bing.com/search?q=","https://search.brave.com/search?q="};
@@ -302,8 +302,12 @@ static void apply_resource_features(WebKitSettings *settings,guint content){
             webkit_settings_set_feature_enabled(settings,feature,FALSE);
         else if(!g_strcmp0(id,"ServiceWorkers") || !g_strcmp0(id,"ServiceWorkersEnabled"))
             webkit_settings_set_feature_enabled(settings,feature,!!(content&SERVICE_WORKERS));
-        else if(!g_strcmp0(id,"SpeculationRulesPrefetch") || !g_strcmp0(id,"SpeculationRulesPrefetchEnabled"))
+        else if(!g_strcmp0(id,"SpeculationRulesPrefetch") || !g_strcmp0(id,"SpeculationRulesPrefetchEnabled") ||
+                !g_strcmp0(id,"LinkPrefetch") || !g_strcmp0(id,"LinkPrefetchEnabled"))
             webkit_settings_set_feature_enabled(settings,feature,!!(content&SPECULATION_PREFETCH));
+        else if(very_low_memory && eink && (!g_strcmp0(id,"Notifications") || !g_strcmp0(id,"NotificationsEnabled") ||
+                 !g_strcmp0(id,"PDFJSViewer") || !g_strcmp0(id,"PDFJSViewerEnabled")))
+            webkit_settings_set_feature_enabled(settings,feature,FALSE);
     }
     webkit_feature_list_unref(list);
 }
@@ -327,6 +331,9 @@ static void apply_content(Tab *t) {
     webkit_settings_set_enable_webgl(s,!!(t->content & WEBGL));
     webkit_settings_set_enable_webaudio(s,!!(t->content & WEBAUDIO));
     webkit_settings_set_enable_webrtc(s,!!(t->content & WEBRTC));
+    /* The RTC setter enables capture when true, but does not disable it
+       when false. Keep the two settings consistent. */
+    g_object_set(s,"enable-media-stream",!!(t->content & WEBRTC),NULL);
     webkit_settings_set_media_playback_requires_user_gesture(s,!(t->content & AUTOPLAY));
     apply_resource_features(s,t->content);
     filters_apply(t);
@@ -353,9 +360,17 @@ static gboolean policy(WebKitWebView *v,WebKitPolicyDecision *d,WebKitPolicyDeci
             if(!ok){webkit_policy_decision_ignore(d);return TRUE;}
         }
     }
-    if(type==WEBKIT_POLICY_DECISION_TYPE_RESPONSE &&
-       !webkit_response_policy_decision_is_mime_type_supported(WEBKIT_RESPONSE_POLICY_DECISION(d))) {
-        webkit_policy_decision_download(d);return TRUE;
+    if(type==WEBKIT_POLICY_DECISION_TYPE_RESPONSE){
+        WebKitResponsePolicyDecision *response=WEBKIT_RESPONSE_POLICY_DECISION(d);
+        WebKitURIResponse *resource=webkit_response_policy_decision_get_response(response);
+        const char *mime=resource?webkit_uri_response_get_mime_type(resource):NULL;
+        /* On a reader, save top-level PDFs instead of instantiating PDF.js.
+           Do not automatically execute or open downloaded files. */
+        gboolean pdf=very_low_memory && eink && !g_ascii_strcasecmp(mime?mime:"","application/pdf") &&
+            webkit_response_policy_decision_is_main_frame_main_resource(response);
+        if(pdf || !webkit_response_policy_decision_is_mime_type_supported(response)){
+            webkit_policy_decision_download(d);return TRUE;
+        }
     }
     return FALSE;
 }

@@ -176,6 +176,10 @@ static gboolean permission(WebKitWebView *v,WebKitPermissionRequest *request,Tab
     if(WEBKIT_IS_GEOLOCATION_PERMISSION_REQUEST(request))kind="location";
     else if(WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(request))kind="camera or microphone";
     else if(WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(request))kind="notifications";
+    if((very_low_memory && eink && WEBKIT_IS_NOTIFICATION_PERMISSION_REQUEST(request)) ||
+       (!(t->content&WEBRTC) && WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(request))){
+        webkit_permission_request_deny(request);return TRUE;
+    }
     char *key=site_key(t->uri);
     gboolean blocked=key && g_key_file_get_boolean(records,key,"DenyPermissions",NULL);g_free(key);
     if(blocked || !kind || t!=active() || t->mixed_content || !t->uri || !g_str_has_prefix(t->uri,"https://")){webkit_permission_request_deny(request);return TRUE;}
