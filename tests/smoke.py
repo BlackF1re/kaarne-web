@@ -50,6 +50,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             mime = 'text/html; charset=utf-8'
         self.send_response(200)
         self.send_header('Content-Type',mime)
+        self.send_header('Cache-Control','no-store')
         self.send_header('Content-Length',str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -168,6 +169,7 @@ def crash_recovery(browser,url,env):
                 time.sleep(.25)
             else:
                 raise RuntimeError('renderer loss not reported')
+            wid=find_window(proc,'^Web process stopped$',15)
             time.sleep(1)
             before=REQUESTS.count('/js-only/crash')
             key(wid,'F5')
@@ -175,7 +177,8 @@ def crash_recovery(browser,url,env):
             while REQUESTS.count('/js-only/crash')==before and time.monotonic()<until:
                 time.sleep(.25)
             if REQUESTS.count('/js-only/crash')==before:
-                raise RuntimeError('retry did not reload fixture')
+                log.seek(0)
+                raise RuntimeError('retry did not reload fixture: '+log.read().decode(errors='replace')[-3000:])
             find_window(proc,'^KW_RENDER_OK$')
             sample(proc.pid,'renderer-recovered',3)
             key(wid,'ctrl+q')

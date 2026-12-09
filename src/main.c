@@ -193,12 +193,12 @@ static void remember(const char *key,const char *uri) {
     g_ptr_array_unref(list); g_strfreev(old);
 }
 static void refresh(Tab *t,gboolean force) {
-    if(t->view) {
+    if(t->view && !t->crashed) {
         const char *u=webkit_web_view_get_uri(t->view), *s=webkit_web_view_get_title(t->view);
         if(u && g_strcmp0(u,t->uri)) { g_free(t->uri); t->uri=g_strdup(u); }
         if(s && *s && g_strcmp0(s,t->title)) { g_free(t->title); t->title=g_strdup(s); }
     }
-    const char *s=t->title && *t->title?t->title:(t->uri && strcmp(t->uri,"about:blank")?t->uri:"New tab");
+    const char *s=t->crashed?"Web process stopped":t->title && *t->title?t->title:(t->uri && strcmp(t->uri,"about:blank")?t->uri:"New tab");
     char *caption=t->view || (!t->session && !web_uri(t->uri))?g_strdup(s):g_strdup_printf("[sleep] %s",s);
     if(g_strcmp0(gtk_label_get_text(GTK_LABEL(t->label)),caption))gtk_label_set_text(GTK_LABEL(t->label),caption);
     g_free(caption);
@@ -225,8 +225,8 @@ static void refresh(Tab *t,gboolean force) {
 }
 static void changed(WebKitWebView *v,GParamSpec *p,Tab *t) { (void)v;(void)p;refresh(t,FALSE); }
 static void loaded(WebKitWebView *v,WebKitLoadEvent e,Tab *t) {
+    if(t->crashed)return;
     if(e==WEBKIT_LOAD_STARTED || e==WEBKIT_LOAD_REDIRECTED){
-        t->crashed=FALSE;
         t->mixed_content=FALSE;
         apply_site(t,webkit_web_view_get_uri(v));
     }
@@ -260,7 +260,7 @@ static gboolean recover_crashed(gpointer p){
 static void terminated(WebKitWebView *v,WebKitWebProcessTerminationReason reason,Tab *t) {
     (void)v;g_warning("Web process terminated: %d",(int)reason);
     t->crashed=TRUE;
-    if(t==active())msg("Web process stopped.");
+    if(t==active()){refresh(t,TRUE);msg("Web process stopped.");}
     /* Destroy the view after returning from WebKit's signal stack. */
     g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,recover_crashed,g_object_ref(t->page),g_object_unref);
 }
@@ -676,7 +676,8 @@ static void command(GtkWidget *w,gpointer data) {
     }else if(!strcmp(cmd,"reload")){
         if(t && !t->view){
             if(t->crashed || t->session || web_uri(t->uri))restore(t);
-        }else if(t && webkit_web_view_is_loading(t->view))webkit_web_view_stop_loading(t->view);
+        }else if(t && t->crashed)msg("Wait for the stopped web process to be released, then retry.");
+        else if(t && webkit_web_view_is_loading(t->view))webkit_web_view_stop_loading(t->view);
         else if(t)webkit_web_view_reload(t->view);
     }else if(t && t->view){
         if(!strcmp(cmd,"find-end"))webkit_find_controller_search_finish(webkit_web_view_get_find_controller(t->view));
