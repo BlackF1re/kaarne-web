@@ -5,7 +5,21 @@ version=2.54.4
 sha=de57254e61b024d60f2a17455c7bcee50722a118f2b623afa0ad42ad1d2c0b6d
 profile="${1:-o2}"
 phase="${2:-build}"
-case "$profile" in o2) opt=-O2;; os) opt=-Os;; *) exit 2;; esac
+case "$profile" in o2|reader-o2) opt=-O2;; os|reader-os) opt=-Os;; *) exit 2;; esac
+# Reference and reader use identical compiler/patches; only feature flags differ.
+disable=(ENABLE_GAMEPAD ENABLE_SPEECH_SYNTHESIS ENABLE_WEBDRIVER ENABLE_MINIBROWSER)
+enable=(ENABLE_JIT ENABLE_WEBASSEMBLY ENABLE_WEBGL ENABLE_VIDEO ENABLE_WEB_AUDIO ENABLE_BUBBLEWRAP_SANDBOX USE_MIMALLOC ENABLE_TOUCH_EVENTS ENABLE_CONTENT_EXTENSIONS USE_AVIF USE_JPEGXL USE_WOFF2)
+if [[ "$profile" == reader-* ]]; then
+    disable+=(ENABLE_PDFJS ENABLE_MEDIA_STREAM ENABLE_MEDIA_RECORDER ENABLE_MEDIA_CAPTURE
+        ENABLE_WEB_RTC ENABLE_WEBXR ENABLE_WEBXR_HIT_TEST ENABLE_WEBXR_LAYERS ENABLE_WEBGPU
+        ENABLE_ENCRYPTED_MEDIA ENABLE_LEGACY_ENCRYPTED_MEDIA ENABLE_THUNDER
+        ENABLE_REMOTE_INSPECTOR ENABLE_NOTIFICATIONS ENABLE_SPELLCHECK ENABLE_POINTER_LOCK)
+else
+    enable+=(ENABLE_PDFJS)
+fi
+features=()
+for feature in "${disable[@]}"; do features+=("-D$feature=OFF"); done
+for feature in "${enable[@]}"; do features+=("-D$feature=ON"); done
 case "$phase" in configure|build) ;; *) exit 2;; esac
 prefix="/opt/kaarne-web-engine/$version-cortex-a8-$profile"
 mkdir -p /work /out
@@ -40,15 +54,19 @@ cmake -S "$src" -B /work/build -G Ninja \
     -DENABLE_WEBDRIVER=OFF -DENABLE_GAMEPAD=OFF -DENABLE_SPEECH_SYNTHESIS=OFF \
     -DUSE_LIBBACKTRACE=OFF -DUSE_SYSPROF_CAPTURE=OFF \
     -DENABLE_BUBBLEWRAP_SANDBOX=ON -DBWRAP_EXECUTABLE=/usr/bin/bwrap -DDBUS_PROXY_EXECUTABLE=/usr/bin/xdg-dbus-proxy \
-    -DENABLE_JIT=ON -DENABLE_WEBASSEMBLY=ON -DENABLE_WEBGL=ON \
-    -DENABLE_VIDEO=ON -DENABLE_WEB_AUDIO=ON -DENABLE_PDFJS=ON \
-    -DUSE_MIMALLOC=ON -DUSE_SYSTEM_MALLOC=OFF \
+    -DUSE_SYSTEM_MALLOC=OFF "${features[@]}" \
     2>&1 | tee /out/configure.log
 cp /work/build/CMakeCache.txt /out/
 # Fail rather than silently publish a build with missing required functionality.
-for feature in ENABLE_JIT ENABLE_WEBASSEMBLY ENABLE_WEBGL ENABLE_VIDEO ENABLE_WEB_AUDIO ENABLE_PDFJS ENABLE_BUBBLEWRAP_SANDBOX USE_MIMALLOC; do
-    grep -Eq "^${feature}:[^=]+=ON$" /work/build/CMakeCache.txt || { echo "Missing feature: $feature"; exit 1; }
-done
+# Reject unknown, silently ignored or dependency-forced feature settings.
+{
+    for feature in "${enable[@]}"; do
+        grep -Ex "${feature}:BOOL=ON" /work/build/CMakeCache.txt || { echo "Missing feature: $feature" >&2; exit 1; }
+    done
+    for feature in "${disable[@]}"; do
+        grep -Ex "${feature}:BOOL=OFF" /work/build/CMakeCache.txt || { echo "Unexpected feature: $feature" >&2; exit 1; }
+    done
+} | tee /out/features.txt
 grep -Eq '^ARM_THUMB2_DETECTED:INTERNAL=1$' /work/build/CMakeCache.txt
 python3 - <<'PY'
 import json
@@ -97,8 +115,10 @@ if [ "$wasm_ok" != 0 ]; then
 fi
 # Isolated prefix, never replace Debian libraries. Includes sources/licenses notice below.
 install -d "/work/stage$prefix/share/kaarne-engine"
-cp /out/target-packages.tsv /out/CMakeCache.txt /out/engine-elf.txt "/work/stage$prefix/share/kaarne-engine/"
+cp /out/target-packages.tsv /out/CMakeCache.txt /out/engine-elf.txt /out/features.txt "/work/stage$prefix/share/kaarne-engine/"
 printf 'Upstream source: https://webkitgtk.org/releases/webkitgtk-%s.tar.xz\nSHA256: %s\n' "$version" "$sha" > "/work/stage$prefix/share/kaarne-engine/SOURCE"
+du -sb "/work/stage$prefix" > /out/installed-bytes.txt
+find "/work/stage$prefix" -type f -printf '%s %P\n' | sort -nr > /out/installed-files.txt
 tar --numeric-owner --owner=0 --group=0 -C /work/stage -cf - "opt/kaarne-web-engine/$version-cortex-a8-$profile" | zstd -T2 -5 -o "/out/$archive.tar.zst"
 (cd /out && sha256sum *.tar.zst > SHA256SUMS)
 test "$wasm_ok" = 0

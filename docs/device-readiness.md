@@ -121,3 +121,20 @@ changes to their own recipe and decoder fixture paths on project branches
 change to the stacked pull request. ARM VM keeps testing new UI revisions
 but lets an already-running job finish. Results must always be associated
 with the source revision tested.
+
+## Reader feature-pruned engine profile
+
+reader-o2 (and reader-os for compiler experiments) uses the same upstream
+version, patches and toolchain as the reference build. It disables PDF.js,
+media capture/stream/recorder, WebRTC, WebXR, WebGPU, EME/DRM, remote
+inspector, notifications, spellchecking and pointer lock. The existing
+Gamepad, speech synthesis, WebDriver and MiniBrowser exclusions are shared.
+Retain video, WebAudio, WebGL, touch, content filters, AVIF, JPEG XL, WOFF2,
+JS, Service Workers and ordinary storage/networking. Private upstream
+CMake flags are unsupported upstream; verify exact BOOL cache values and
+run independent capability fixtures before adoption. Push API has no
+standalone CMake switch in this version and is not claimed removed.
+Artifacts report actual ELF/installation size and feature list. Both
+reference and reader are built in separate jobs. ARM diagnostic VM checks
+core APIs and the absence of selected removed APIs, in addition to decoder
+and JS tests. No reduction in resident RAM is claimed until measured.

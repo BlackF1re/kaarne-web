@@ -63,6 +63,32 @@ PAGES={
       document.querySelector('h1').textContent='JS allocation test';
     })().catch(()=>window.fixtureOK=false);
     </script>""",
+    "/core-apis":b"""<script>
+    window.fixtureReady=(async()=>{
+      const check=(condition,name)=>{if(!condition)throw Error(name)};
+      check(CSS.supports('display','grid')&&CSS.supports('display','flex'),'CSS');
+      check(typeof fetch==='function'&&typeof WebSocket==='function','network');
+      check(typeof Worker==='function'&&typeof indexedDB==='object','storage/worker');
+      check(typeof SVGElement==='function','SVG');
+      const audio=document.createElement('audio');
+      check(typeof audio.canPlayType==='function','media');
+      check(typeof AudioContext==='function','WebAudio');
+      check(typeof navigator.serviceWorker==='object','service workers');
+      const caps=[];
+      for(const [name,present] of [
+        ['rtc',typeof RTCPeerConnection==='function'],
+        ['capture',!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)],
+        ['notification',typeof Notification==='function'],
+        ['webgpu',!!navigator.gpu],
+        ['xr',!!navigator.xr],
+        ['drm',typeof navigator.requestMediaKeySystemAccess==='function']
+      ])caps.push(name+'='+Number(present));
+      window.fixtureCaps=caps.join(',');
+      if(location.search.includes('reader=1')){
+        check(caps.every(s=>s.endsWith('=0')),'removed APIs exposed');
+      }
+    })().catch(e=>{console.error(e);window.fixtureOK=false});
+    </script>""",
     "/media":b"""<script>
     window.fixtureReady=(async()=>{
       const audio=document.createElement('audio'),video=document.createElement('video');
@@ -105,13 +131,14 @@ LARGE_FORMATS={"/large-jpeg":("jpg","image/jpeg"),"/large-webp":("webp","image/w
 class Server(bench.Server):
     def do_GET(self):
         html=bench.JS_ONLY_HTML if getattr(self.server,'js_only',False) else bench.HTML
-        if self.path in LARGE_FORMATS:
+        path=self.path.split('?',1)[0]
+        if path in LARGE_FORMATS:
             data=html+LARGE_PAGE;mime='text/html; charset=utf-8'
         elif self.path.endswith('/asset') and self.path[:-6] in LARGE_FORMATS:
             ext,mime=LARGE_FORMATS[self.path[:-6]]
             data=(Path(os.environ.get('KAARNE_IMAGE_FIXTURES','/opt/kaarne-images'))/('large.'+ext)).read_bytes()
-        elif self.path in PAGES:
-            data=html+PAGES[self.path];mime="text/html; charset=utf-8"
+        elif path in PAGES:
+            data=html+PAGES[path];mime="text/html; charset=utf-8"
         elif self.path.startswith("/image-") and self.path.endswith(".png"):
             try:data=IMAGES[int(self.path[7:-4])];mime="image/png"
             except (ValueError,IndexError):self.send_error(404);return
@@ -123,12 +150,12 @@ def main():
     p.add_argument("binary")
     p.add_argument("--variant",required=True,choices=bench.VARIANTS)
     p.add_argument("--repeat",type=int,default=2)
-    p.add_argument("--fixture",choices=("/","/heavy","/images","/js","/media","/features",*LARGE_FORMATS))
+    p.add_argument("--fixture",choices=("/","/heavy","/images","/js","/media","/features","/core-apis",*LARGE_FORMATS))
     p.add_argument("--repeat-index",type=int,default=1)
     p.add_argument("--js-only",action="store_true",help="diagnostic decoder/JS fixtures only, not full compatibility")
     args=p.parse_args()
     if os.geteuid()==0 or args.repeat<1 or args.repeat_index<1:p.error("regular user and positive repeat required")
-    if args.js_only and args.fixture not in LARGE_FORMATS and args.fixture not in ('/images','/js'):
+    if args.js_only and args.fixture not in LARGE_FORMATS and args.fixture not in ('/images','/js','/core-apis'):
         p.error('--js-only requires an explicit decoder or JS fixture')
     failures=0
     with http.server.ThreadingHTTPServer(("127.0.0.1",0),Server) as server:
@@ -138,7 +165,9 @@ def main():
             for path in ((args.fixture,) if args.fixture else ("/","/heavy","/images","/js","/media","/features")):
                 for rep in range(args.repeat_index,args.repeat_index+args.repeat):
                     label="probe-gtk:compact:"+path
-                    try:bench.measure(args.binary,f"http://127.0.0.1:{server.server_port}{path}","compact",758,944,4,label,args.variant,rep)
+                    try:
+                        suffix='?reader=1' if path=='/core-apis' and os.environ.get('KAARNE_EXPECT_READER')=='1' else ''
+                        bench.measure(args.binary,f"http://127.0.0.1:{server.server_port}{path}{suffix}","compact",758,944,4,label,args.variant,rep)
                     except Exception as exc:
                         failures+=1;print(json.dumps({"label":label,"variant":args.variant,"repeat":rep,"error":str(exc),"cgroup_after":bench.cgroup_state()}),flush=True)
         finally:server.shutdown();t.join()

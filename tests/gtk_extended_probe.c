@@ -126,6 +126,10 @@ int main(int argc,char **argv){
     webkit_settings_set_enable_media(settings,!no_media);
     webkit_settings_set_enable_webaudio(settings,!no_media);
     webkit_settings_set_enable_webrtc(settings,!no_media);
+    if(!g_strcmp0(g_getenv("KAARNE_EXPECT_READER"),"1")){
+        webkit_settings_set_enable_webrtc(settings,TRUE);
+        webkit_settings_set_enable_media_stream(settings,TRUE);
+    }
     g_print("FEATURE_POLICY webgl=%d media=%d audio=%d\n",
         webkit_settings_get_enable_webgl(settings),webkit_settings_get_enable_media(settings),
         webkit_settings_get_enable_webaudio(settings));

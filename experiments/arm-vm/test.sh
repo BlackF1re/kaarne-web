@@ -29,8 +29,10 @@ if [ -s /etc/kw-engine-lab ]; then
     failed=0
     for engine in stock custom; do
         if [ "$engine" = custom ]; then library="$prefix/lib"; else library=""; fi
+        reader=0
+        case "$engine:$prefix" in custom:*-reader-*) reader=1;; esac
         for budget in 160 144; do
-            for fixture in large-webp large-jpeg large-png js; do
+            for fixture in large-webp large-jpeg large-png js core-apis; do
                 for repeat in 1 2; do
                     unit="kw-$engine-$budget-$fixture-$repeat"
                     printf '\nKW_LAB_SAMPLE=%s\n' "$unit"
@@ -40,6 +42,7 @@ if [ -s /etc/kw-engine-lab ]; then
                         --property=TimeoutStartSec=180s \
                         --setenv=XDG_RUNTIME_DIR=/run/kw-runtime \
                         --setenv=LD_LIBRARY_PATH="$library" \
+                        --setenv=KAARNE_EXPECT_READER="$reader" \
                         dbus-run-session -- xvfb-run -a -s '-screen 0 758x944x16' \
                         python3 -B /src/tests/gtk_extended.py /usr/local/bin/kw-probe \
                         --variant heap-min-no-gl --fixture "/$fixture" --repeat 1 --repeat-index "$repeat" --js-only; then

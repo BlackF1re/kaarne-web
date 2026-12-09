@@ -12,7 +12,7 @@ on:
       profile:
         description: Compiler optimization profile
         type: choice
-        options: [o2, os]
+        options: [o2, os, reader-o2, reader-os]
         default: o2
       phase:
         description: Configure only or compile full engine
@@ -28,8 +28,10 @@ jobs:
   engine:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
-    outputs:
-      archive_ready: ${{ steps.archive.outputs.ready }}
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(inputs.profile && format('["{0}"]', inputs.profile) || '["o2","reader-o2"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -42,7 +44,7 @@ jobs:
           df -h
       - name: Compile WebKitGTK for Cortex-A8
         env:
-          PROFILE: ${{ inputs.profile || 'o2' }}
+          PROFILE: ${{ matrix.profile }}
           PHASE: ${{ inputs.phase || 'build' }}
         run: |
           mkdir -p out
@@ -59,15 +61,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: webkitgtk-cortex-a8-${{ inputs.profile || 'o2' }}
+          name: webkitgtk-cortex-a8-${{ matrix.profile }}
           path: out/
           if-no-files-found: warn
           retention-days: 14
   decoder-vm:
     needs: engine
-    if: ${{ always() && needs.engine.outputs.archive_ready == 'true' }}
+    if: ${{ !cancelled() && inputs.phase != 'configure' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(inputs.profile && format('["{0}"]', inputs.profile) || '["o2","reader-o2"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -82,7 +88,7 @@ jobs:
           docker build --platform linux/arm/v7 -f experiments/arm-vm/Dockerfile -t kw-arm-guest . 2>&1 | tee results/build.log
       - uses: actions/download-artifact@v4
         with:
-          name: webkitgtk-cortex-a8-${{ inputs.profile || 'o2' }}
+          name: webkitgtk-cortex-a8-${{ matrix.profile }}
           path: engine-artifact
       - name: Add isolated engine to guest (not a package install)
         run: |
@@ -95,6 +101,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: custom-engine-decoder-vm
+          name: custom-engine-decoder-vm-${{ matrix.profile }}
           path: results/
           if-no-files-found: warn
