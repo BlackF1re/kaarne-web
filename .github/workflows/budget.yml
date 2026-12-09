@@ -1,0 +1,47 @@
+name: GTK low-RAM budget
+on:
+  pull_request:
+    paths: ['experiments/**','tests/engine_bench.py','tests/memory.py','.github/workflows/budget.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  budget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: [128, 160, 192, 256]
+        variant: [baseline, raster-mesa, tight, very-tight, jsc1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f experiments/Dockerfile.budget -t kw-budget .
+      - name: Permit nested user namespaces for trusted loopback test
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile kaarne-ci-container flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/kaarne-ci-container
+          sudo apparmor_parser -r /etc/apparmor.d/kaarne-ci-container
+      - name: One CPU, no swap, fixed memory
+        env:
+          MEMORY: ${{ matrix.memory }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          mkdir -p results
+          opts=(--security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined)
+          set +e
+          docker run --name kw-budget-test --memory="${MEMORY}m" --memory-swap="${MEMORY}m" --cpus=1 "${opts[@]}" \
+            kw-budget --profile compact --variant "$VARIANT" --seconds 5 --fixtures split /opt/probes/probe-gtk 2>&1 | tee results/output.log
+          rc=${PIPESTATUS[0]}
+          docker inspect --format '{{json .State}}' kw-budget-test > results/container-state.json
+          docker rm -f kw-budget-test
+          printf '%s\n' "$rc" > results/exit-code.txt
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gtk-${{ matrix.variant }}-${{ matrix.memory }}m
+          path: results/
+          if-no-files-found: error

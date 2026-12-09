@@ -1,0 +1,40 @@
+name: GTK compatibility and optimization
+on:
+  pull_request:
+    paths: ['experiments/**','tests/engine_bench.py','.github/workflows/engines.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, raster-mesa, tight, very-tight, jsc1, document-cache]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f experiments/Dockerfile.budget -t kw-budget .
+      - name: Permit nested user namespaces for trusted loopback test
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile kaarne-ci-container flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/kaarne-ci-container
+          sudo apparmor_parser -r /etc/apparmor.d/kaarne-ci-container
+      - name: Record PSS and compatibility
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          mkdir -p results
+          set -o pipefail
+          opts=(--security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined)
+          docker run --rm --cpus=1 "${opts[@]}" kw-budget --profile compact --variant "$VARIANT" --repeat 3 --fixtures split /opt/probes/probe-gtk | tee results/pss.jsonl
+          docker run --rm --cpus=1 "${opts[@]}" kw-budget --profile compact --variant "$VARIANT" --fixtures features /opt/probes/probe-gtk | tee results/features.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gtk-${{ matrix.variant }}
+          path: results/
+          if-no-files-found: error

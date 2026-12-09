@@ -2,8 +2,14 @@ CC ?= cc
 PKG_CONFIG ?= pkg-config
 PREFIX ?= /usr/local
 PROFILE ?= generic
+VERSION := $(shell cat VERSION)
+CPPFLAGS += -DKAARNE_VERSION='"$(VERSION)"'
 BUILD = build/$(PROFILE)
 PKGS = gtk+-3.0 webkit2gtk-4.1
+ifneq ($(shell $(PKG_CONFIG) --exists libsecret-1 && echo yes),)
+PKGS += libsecret-1
+SECRET = -DKAARNE_SECRET
+endif
 CFLAGS ?= -Os
 COMMON = -std=c11 -Wall -Wextra -Werror -Wno-deprecated-declarations -fPIE -fstack-protector-strong -D_FORTIFY_SOURCE=2
 LINK = -pie -Wl,-z,relro,-z,now
@@ -16,10 +22,11 @@ $(error Unknown PROFILE: $(PROFILE))
 endif
 .PHONY: all test install clean
 all: $(BUILD)/kaarne-web
-$(BUILD)/kaarne-web: src/main.c Makefile
+$(BUILD)/kaarne-web: src/main.c src/chrome.inc src/features.inc src/content.inc src/engine.inc src/credentials.inc src/memory.inc Makefile VERSION
 	mkdir -p $(BUILD)
-	$(CC) $(CPPFLAGS) $(COMMON) $(CFLAGS) $(TUNE) $(shell $(PKG_CONFIG) --cflags $(PKGS)) $< -o $@ $(LDFLAGS) $(LINK) $(shell $(PKG_CONFIG) --libs $(PKGS))
+	$(CC) $(CPPFLAGS) $(COMMON) $(CFLAGS) $(TUNE) $(SECRET) $(shell $(PKG_CONFIG) --cflags $(PKGS)) $< -o $@ $(LDFLAGS) $(LINK) $(shell $(PKG_CONFIG) --libs gtk+-3.0) -ldl
 test: all
+	! readelf -d $(BUILD)/kaarne-web | grep -E 'NEEDED.*(libwebkit|libjavascriptcore)'
 	$(BUILD)/kaarne-web --self-test
 	$(BUILD)/kaarne-web --version
 install: all

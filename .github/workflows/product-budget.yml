@@ -1,0 +1,66 @@
+name: Installed browser memory budget
+on:
+  pull_request:
+    paths: ['src/**','Makefile','packaging/**','tests/product_budget.py','tests/smoke.py','tests/memory.py','tests/engine_bench.py','tests/gtk_extended.py','tests/generate_images.py','.github/workflows/product-budget.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: product-budget-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  budget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: [150, 160]
+        heap: [stock, compact]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Permit nested namespaces for trusted local fixtures
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile kaarne-ci-container flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/kaarne-ci-container
+          sudo apparmor_parser -r /etc/apparmor.d/kaarne-ci-container
+      - name: Build real Debian package and fixture image
+        run: |
+          docker run --name kw-product-setup -v "$PWD:/src:ro" debian:trixie sh -ec '
+            apt-get update
+            apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-1-dev python3 python3-pil xvfb xauth xdotool dbus-daemon bubblewrap fonts-dejavu-core libgl1-mesa-dri at-spi2-core
+            sh /src/packaging/build-deb.sh /tmp/kw-package generic
+            apt-get install -y --no-install-recommends /tmp/kw-package/*.deb
+            python3 /src/tests/generate_images.py /opt/kaarne-images
+            useradd -m tester
+            install -d -m700 -o tester -g tester /tmp/xdg-runtime
+            dpkg-query -W kaarne-web libwebkit2gtk-4.1-0
+          '
+          docker commit kw-product-setup kw-product >/dev/null
+          docker rm kw-product-setup
+      - name: One CPU, RGB565, no swap, fresh cgroup per fixture
+        env:
+          MEMORY: ${{ matrix.memory }}
+          HEAP: ${{ matrix.heap }}
+        run: |
+          mkdir -p results
+          opts=(--security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined)
+          failed=0
+          for fixture in / /js /images /no-media /large-jpeg /large-webp /large-png; do
+            name=${fixture#/}
+            name=${name:-simple}
+            set +e
+            docker run --name kw-product-test --network none --memory="${MEMORY}m" --memory-swap="${MEMORY}m" --cpus=1 "${opts[@]}" --user tester -e XDG_RUNTIME_DIR=/tmp/xdg-runtime -v "$PWD:/src:ro" kw-product \
+              dbus-run-session -- xvfb-run -a -s '-screen 0 758x1024x16' python3 -B /src/tests/product_budget.py /usr/bin/kaarne-web --fixture "$fixture" --heap "$HEAP" 2>&1 | tee "results/$name.jsonl"
+            rc=${PIPESTATUS[0]}
+            docker inspect --format '{{json .State}}' kw-product-test > "results/$name-state.json"
+            docker rm -f kw-product-test
+            printf '%s\n' "$rc" > "results/$name-exit.txt"
+            set -e
+            if [ "$rc" != 0 ]; then failed=1; fi
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-${{ matrix.memory }}-${{ matrix.heap }}
+          path: results/

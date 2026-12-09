@@ -1,0 +1,14 @@
+[Unit]
+Description=Kaarne ARMhf isolated loopback qualification
+After=local-fs.target dbus.service
+Wants=dbus.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/kw-vm-test
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=50min
+
+[Install]
+WantedBy=multi-user.target

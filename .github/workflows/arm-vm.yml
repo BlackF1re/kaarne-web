@@ -1,0 +1,36 @@
+name: ARMhf system VM
+on:
+  pull_request:
+    paths: ['src/**','tests/smoke.py','tests/memory.py','packaging/**','experiments/arm-vm/**','.github/workflows/arm-vm.yml','Makefile']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: arm-vm-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  vm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Install host VM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm e2fsprogs
+      - name: Build ARMhf Debian guest and browser
+        run: |
+          mkdir -p results
+          set -o pipefail
+          docker build --platform linux/arm/v7 -f experiments/arm-vm/Dockerfile -t kw-arm-guest . 2>&1 | tee results/build.log
+      - name: Boot actual ARM Linux kernel and run sandboxed UI
+        run: bash experiments/arm-vm/boot.sh kw-arm-guest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm-system-vm
+          path: results/
+          if-no-files-found: warn

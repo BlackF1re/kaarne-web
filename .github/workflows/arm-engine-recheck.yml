@@ -1,0 +1,72 @@
+name: ARM engine artifact recheck
+on:
+  push:
+    branches: ['optimization/**', 'experiment/**']
+    paths: ['.github/workflows/arm-engine-recheck.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Existing Cortex-A8 engine workflow run ID
+        required: true
+        default: '48268201765'
+      revision:
+        description: Exact expected source commit of the artifact
+        required: true
+        default: '982a279e1f11845f4479ebc938d8ba01bc1837f8'
+      profile:
+        type: choice
+        options: [o2, os, reader-o2, reader-os]
+        default: o2
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: arm-engine-recheck-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  recheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify provenance of existing engine artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || '48268201765' }}
+          REVISION: ${{ inputs.revision || '982a279e1f11845f4479ebc938d8ba01bc1837f8' }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .head_sha)
+          test "$actual" = "$REVISION"
+          mkdir -p results
+          printf '%s %s\n' "$RUN_ID" "$actual" > results/engine-source.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: webkitgtk-cortex-a8-${{ inputs.profile || 'o2' }}
+          run-id: ${{ inputs.run_id || '48268201765' }}
+          github-token: ${{ github.token }}
+          path: engine-artifact
+      - name: Verify archive checksum
+        run: (cd engine-artifact && sha256sum -c SHA256SUMS)
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Build corrected ARM Linux guest
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm e2fsprogs
+          set -o pipefail
+          docker build --platform linux/arm/v7 -f experiments/arm-vm/Dockerfile -t kw-arm-guest . 2>&1 | tee results/build.log
+      - name: Install previously compiled engine in isolated guest
+        run: |
+          mkdir lab
+          cp engine-artifact/*.tar.zst lab/
+          docker build --platform linux/arm/v7 -f experiments/arm-vm/lab.Dockerfile -t kw-arm-lab lab
+      - name: Run decoder and browser comparison
+        run: bash experiments/arm-vm/boot.sh kw-arm-lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm-engine-recheck-results
+          path: results/
+          if-no-files-found: warn
