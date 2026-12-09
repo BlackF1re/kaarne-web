@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string.h>
+#include "memory.inc"
 
 #define MAX_TABS 128
 #ifndef KAARNE_DEFAULT_EINK
@@ -48,7 +49,7 @@ typedef struct {
     char *uri, *title;
     double zoom, magnification;
     guint content;
-    gboolean pinned, private_tab, content_override, mixed_content, motion_applied;
+    gboolean pinned, private_tab, content_override, mixed_content, motion_applied, crashed;
     char *site;
     gint64 last_used;
 } Tab;
@@ -145,6 +146,7 @@ static int self_test(void) {
         if (g_strcmp0(s,out[i])) { g_printerr("Address test %u failed\n",i); g_free(s); return 1; }
         g_free(s);
     }
+    if(memory_headroom(100,60)!=40 || memory_headroom(100,100)!=0 || memory_headroom(100,101)!=0)return 1;
     return 0;
 }
 static Tab *tab_at(int i) {
@@ -223,6 +225,7 @@ static void refresh(Tab *t,gboolean force) {
 static void changed(WebKitWebView *v,GParamSpec *p,Tab *t) { (void)v;(void)p;refresh(t,FALSE); }
 static void loaded(WebKitWebView *v,WebKitLoadEvent e,Tab *t) {
     if(e==WEBKIT_LOAD_STARTED || e==WEBKIT_LOAD_REDIRECTED){
+        t->crashed=FALSE;
         t->mixed_content=FALSE;
         apply_site(t,webkit_web_view_get_uri(v));
     }
@@ -243,8 +246,22 @@ static gboolean tls_failed(WebKitWebView *v,const char *uri,GTlsCertificate *c,G
     if(t==active())msg("TLS certificate rejected. Check the system clock.");
     return FALSE;
 }
+static gboolean recover_crashed(gpointer p){
+    GtkWidget *page=p;
+    if(!win || !tabs || closing_window || gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page)<0)return G_SOURCE_REMOVE;
+    Tab *t=g_object_get_data(G_OBJECT(page),"tab");
+    if(t && t->crashed && t->view){
+        unload(t);
+        if(t==active())msg("Web process stopped. Tap Retry to reload; unsaved page state may be lost.");
+    }
+    return G_SOURCE_REMOVE;
+}
 static void terminated(WebKitWebView *v,WebKitWebProcessTerminationReason reason,Tab *t) {
-    (void)v;(void)reason;if(t==active())msg("Web process stopped. Reload to retry.");
+    (void)v;g_warning("Web process terminated: %d",(int)reason);
+    t->crashed=TRUE;
+    if(t==active())msg("Web process stopped.");
+    /* Destroy the view after returning from WebKit's signal stack. */
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,recover_crashed,g_object_ref(t->page),g_object_unref);
 }
 static void apply_motion(Tab *t) {
     if(!t->view || t->motion_applied==reduce_motion)return;
@@ -267,7 +284,8 @@ static void ready(WebKitWebView *v,Tab *t) {
     gtk_notebook_set_current_page(GTK_NOTEBOOK(tabs),gtk_notebook_page_num(GTK_NOTEBOOK(tabs),t->page));
 }
 static GtkWidget *popup(WebKitWebView *v,WebKitNavigationAction *a,Tab *t) {
-    (void)a;(void)t; Tab *p=new_tab("about:blank",v);
+    if(t!=active() || !webkit_navigation_action_is_user_gesture(a))return NULL;
+    Tab *p=new_tab("about:blank",v);
     return p?GTK_WIDGET(p->view):NULL;
 }
 static void close_requested(WebKitWebView *v,Tab *t) {(void)v;close_tab(t);}
@@ -333,11 +351,11 @@ static void placeholder(Tab *t){
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
     gtk_widget_set_valign(box,GTK_ALIGN_CENTER);gtk_widget_set_halign(box,GTK_ALIGN_CENTER);
     gtk_widget_set_margin_start(box,24);gtk_widget_set_margin_end(box,24);
-    gboolean suspended=t->session || web_uri(t->uri);
-    GtkWidget *title=gtk_label_new(suspended?"Tab unloaded":"Kaarne Web");
+    gboolean suspended=t->crashed || t->session || web_uri(t->uri);
+    GtkWidget *title=gtk_label_new(t->crashed?"Web process stopped":suspended?"Tab unloaded":"Kaarne Web");
     gtk_style_context_add_class(gtk_widget_get_style_context(title),"kw-heading");
     gtk_box_pack_start(GTK_BOX(box),title,FALSE,FALSE,0);
-    GtkWidget *button=gtk_button_new_with_label(suspended?"Restore tab":"Bookmarks");
+    GtkWidget *button=gtk_button_new_with_label(t->crashed?"Retry":suspended?"Restore tab":"Bookmarks");
     gtk_widget_set_size_request(button,180,64);
     gtk_style_context_add_class(gtk_widget_get_style_context(button),"kw-control");
     g_signal_connect(button,"clicked",G_CALLBACK(command),suspended?"reload":"Bookmarks");
@@ -352,6 +370,7 @@ static void placeholder(Tab *t){
     gtk_box_pack_start(GTK_BOX(t->page),box,TRUE,TRUE,0);gtk_widget_show_all(box);
 }
 static void setup(Tab *t,WebKitWebView *related) {
+    t->crashed=FALSE;
     if(t->placeholder){gtk_widget_destroy(t->placeholder);t->placeholder=NULL;}
     WebKitUserContentManager *manager=webkit_user_content_manager_new();
     if(related)t->view=WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,"related-view",related,
@@ -395,7 +414,7 @@ static gboolean can_unload(Tab *t){
 }
 static gboolean has_room(gboolean ask) {
     guint64 avail=available_kib();
-    gboolean pressure=low_memory && avail>0 && avail<40*1024 && live()>0;
+    gboolean pressure=low_memory && avail>0 && avail<(live()>0?40:20)*1024;
     if(live()<max_live && !pressure)return TRUE;
     Tab *victim=NULL;
     if(ask)for(int i=0;i<count();i++){
@@ -420,12 +439,12 @@ static gboolean has_room(gboolean ask) {
 }
 static void unload(Tab *t) {
     if(!t->view)return;
-    refresh(t,FALSE);
+    if(!t->crashed)refresh(t,FALSE);
     /* Bound opaque history retained by unloaded tabs; do not keep live engine
      * session objects indefinitely. Restore by URL if the budget is exhausted. */
     if(t->session){webkit_web_view_session_state_unref(t->session);t->session=NULL;}
     g_clear_pointer(&t->serialized,g_bytes_unref);
-    WebKitWebViewSessionState *state=webkit_web_view_get_session_state(t->view);
+    WebKitWebViewSessionState *state=t->crashed?NULL:webkit_web_view_get_session_state(t->view);
     if(state){
         GBytes *bytes=webkit_web_view_session_state_serialize(state);
         webkit_web_view_session_state_unref(state);
@@ -481,7 +500,14 @@ static Tab *new_tab_full(const char *uri,WebKitWebView *related,gboolean private
     if(filters_busy)return NULL;
     if(count()>=MAX_TABS){msg("Tab limit reached.");return NULL;}
     gboolean needs_view=related || strcmp(uri,"about:blank");
-    if(needs_view && (!has_room(!related) || !ensure_context()))return NULL;
+    if(needs_view){
+        /* A user-initiated popup may need its opener for authentication.
+         * Allow one extra view in the one-slot profile, only with headroom.
+         * No automatic unload of the opener and no third live view. */
+        guint64 avail=related?available_kib():0;
+        gboolean transient=related && very_low_memory && max_live==1 && live()==1 && avail>=64*1024;
+        if((!transient && !has_room(!related)) || !ensure_context())return NULL;
+    }
     Tab *t=g_new0(Tab,1);t->uri=g_strdup(uri);t->zoom=1;t->magnification=1;
     t->last_used=g_get_monotonic_time();t->content=default_content;t->private_tab=private_tab;
     if(related)for(int n=0;n<count();n++)if(tab_at(n)->view==related){
@@ -648,7 +674,7 @@ static void command(GtkWidget *w,gpointer data) {
             for(int i=0;i<count();i++)if(can_unload(tab_at(i)))unload(tab_at(i));
     }else if(!strcmp(cmd,"reload")){
         if(t && !t->view){
-            if(t->session || web_uri(t->uri))restore(t);
+            if(t->crashed || t->session || web_uri(t->uri))restore(t);
         }else if(t && webkit_web_view_is_loading(t->view))webkit_web_view_stop_loading(t->view);
         else if(t)webkit_web_view_reload(t->view);
     }else if(t && t->view){
@@ -790,6 +816,8 @@ static void startup(GApplication *a,gpointer p){
     search_engine=CLAMP(g_key_file_get_integer(records,"Settings","SearchEngine",NULL),0,(int)G_N_ELEMENTS(search_prefixes)-1);
     long pages=sysconf(_SC_PHYS_PAGES), page_size=sysconf(_SC_PAGESIZE);
     guint64 ram=pages>0 && page_size>0?(guint64)pages*(guint64)page_size:0;
+    MemoryBudget budget=cgroup_budget();
+    if(budget.limited && (!ram || budget.limit<ram))ram=MAX(budget.limit,1);
     low_memory=ram && ram<=512ULL*1024*1024;
     very_low_memory=ram && ram<=320ULL*1024*1024;
     const char *profile=g_getenv("KAARNE_WEB_MEMORY_PROFILE");
@@ -821,7 +849,7 @@ static void startup(GApplication *a,gpointer p){
     }
     auto_unload=g_key_file_get_boolean(records,"Settings","AutoUnload",NULL);
     if(g_key_file_has_key(records,"Settings","RestoreSession",NULL))restore_sessions=g_key_file_get_boolean(records,"Settings","RestoreSession",NULL);
-    if(low_memory)pressure_timer=g_timeout_add_seconds(10,memory_tick,NULL);
+    if(low_memory)pressure_timer=g_timeout_add_seconds(5,memory_tick,NULL);
     home_uri=g_key_file_get_string(records,"Settings","Home",NULL);
     if(home_uri && !web_uri(home_uri)){g_free(home_uri);home_uri=NULL;}
     g_free(dir);g_free(cache);

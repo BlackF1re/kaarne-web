@@ -1,0 +1,50 @@
+name: ARMhf runtime capability
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        capability: [js, wasm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Prepare sandbox test runner
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile kaarne-ci-container flags=(unconfined) { userns, }' | sudo tee /etc/apparmor.d/kaarne-ci-container
+          sudo apparmor_parser -r /etc/apparmor.d/kaarne-ci-container
+      - name: Build and execute ARMhf package and capability fixture
+        env:
+          CAPABILITY: ${{ matrix.capability }}
+        run: |
+          mkdir -p results
+          set -o pipefail
+          docker run --rm --platform linux/arm/v7 --cpus=1 \
+            --security-opt seccomp=unconfined --security-opt apparmor=kaarne-ci-container --security-opt systempaths=unconfined \
+            -e CAPABILITY -v "$PWD:/src:ro" -v "$PWD/results:/out" debian:trixie sh -ec '
+              apt-get update
+              apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-1-dev xvfb xauth xdotool dbus-daemon bubblewrap python3 fonts-dejavu-core libgl1-mesa-dri
+              sh /src/packaging/build-deb.sh /out cortex-a8
+              apt-get install -y --no-install-recommends /out/*.deb
+              dpkg-query -W libwebkit2gtk-4.1-0
+              cc /src/experiments/cortex-a8/jsc-smoke.c -o /tmp/jsc-smoke $(pkg-config --cflags --libs javascriptcoregtk-4.1)
+              /tmp/jsc-smoke "$CAPABILITY"
+              useradd -m tester
+              install -d -m700 -o tester -g tester /tmp/xdg-runtime
+              mode=arm-js
+              if [ "$CAPABILITY" = wasm ]; then mode=eink; fi
+              runuser -u tester -- env XDG_RUNTIME_DIR=/tmp/xdg-runtime dbus-run-session -- xvfb-run -a -s "-screen 0 758x1024x16" python3 -B /src/tests/smoke.py /usr/bin/kaarne-web "$mode"
+            ' 2>&1 | tee results/arm-runtime.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: armhf-${{ matrix.capability }}
+          path: results/

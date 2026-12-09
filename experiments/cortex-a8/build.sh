@@ -76,7 +76,17 @@ clang-19 --target=arm-linux-gnueabihf --gcc-toolchain=/usr --sysroot=/opt/sysroo
     -mcpu=cortex-a8 -mfpu=neon -mfloat-abi=hard -mthumb -fuse-ld=lld \
     -I"/work/stage$prefix/include/webkitgtk-4.1" /recipe/jsc-smoke.c \
     -L"$lib" -Wl,-rpath-link,"$lib" -ljavascriptcoregtk-4.1 -o /work/jsc-smoke
-qemu-arm -cpu cortex-a8 -L /opt/sysroot -E "LD_LIBRARY_PATH=$lib" /work/jsc-smoke | tee /out/jsc-smoke.txt
+set +e
+for capability in js wasm; do
+    qemu-arm -cpu cortex-a8 -L /opt/sysroot -E "LD_LIBRARY_PATH=$lib" /work/jsc-smoke "$capability" 2>&1 | tee "/out/jsc-$capability.txt"
+    rc=${PIPESTATUS[0]}
+    printf '%s\n' "$rc" > "/out/jsc-$capability.exit"
+done
+set -e
+# Diagnostic results are uploaded even on failure. Never publish a
+# release candidate with a missing capability.
+test "$(cat /out/jsc-js.exit)" = 0
+test "$(cat /out/jsc-wasm.exit)" = 0
 # Isolated prefix, never replace Debian libraries. Includes sources/licenses notice below.
 install -d "/work/stage$prefix/share/kaarne-engine"
 cp /out/target-packages.tsv /out/CMakeCache.txt /out/engine-elf.txt "/work/stage$prefix/share/kaarne-engine/"

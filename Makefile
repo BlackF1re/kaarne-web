@@ -20,7 +20,7 @@ $(error Unknown PROFILE: $(PROFILE))
 endif
 .PHONY: all test install clean
 all: $(BUILD)/kaarne-web
-$(BUILD)/kaarne-web: src/main.c src/chrome.inc src/features.inc src/content.inc src/engine.inc src/credentials.inc Makefile
+$(BUILD)/kaarne-web: src/main.c src/chrome.inc src/features.inc src/content.inc src/engine.inc src/credentials.inc src/memory.inc Makefile
 	mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(COMMON) $(CFLAGS) $(TUNE) $(SECRET) $(shell $(PKG_CONFIG) --cflags $(PKGS)) $< -o $@ $(LDFLAGS) $(LINK) $(shell $(PKG_CONFIG) --libs gtk+-3.0) -ldl
 test: all

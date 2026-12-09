@@ -1,10 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 static guint64 available_kib(void){
     char *data=NULL;
-    if(!g_file_get_contents("/proc/meminfo",&data,NULL,NULL))return 0;
-    const char *line=strstr(data,"MemAvailable:");
-    guint64 n=line?g_ascii_strtoull(line+13,NULL,10):0;
-    g_free(data);return n;
+    guint64 n=0;
+    if(g_file_get_contents("/proc/meminfo",&data,NULL,NULL)){
+        const char *line=strstr(data,"MemAvailable:");
+        if(line)n=MAX(g_ascii_strtoull(line+13,NULL,10),1);
+        g_free(data);
+    }
+    MemoryBudget b=cgroup_budget();
+    if(b.measured){guint64 headroom=MAX(b.headroom/1024,1);n=n?MIN(n,headroom):headroom;}
+    return n;
 }
 static void save_session(void){
     if(!tabs || !session_path || restoring || closing_window)return;
@@ -22,9 +27,10 @@ static void save_session(void){
         g_key_file_set_boolean(file,group,"Override",t->content_override);
         g_key_file_set_double(file,group,"Zoom",t->view?webkit_web_view_get_zoom_level(t->view):t->zoom);
         /* Limit serialized opaque engine state to 256 KiB per tab. */
-        WebKitWebViewSessionState *state=t->view?webkit_web_view_get_session_state(t->view):t->session;
+        WebKitWebViewSessionState *state=t->view?(t->crashed?NULL:webkit_web_view_get_session_state(t->view)):t->session;
         if(state || t->serialized){
             GBytes *bytes=state?webkit_web_view_session_state_serialize(state):g_bytes_ref(t->serialized);
+            if(!bytes){if(t->view && state)webkit_web_view_session_state_unref(state);g_free(group);continue;}
             gsize size=0;const guchar *raw=g_bytes_get_data(bytes,&size);
             if(size && size<=256*1024 && size<=budget){
                 budget-=size;
@@ -89,10 +95,13 @@ static gboolean memory_tick(gpointer p){
     (void)p;if(!win || !tabs || closing_window || !context)return G_SOURCE_CONTINUE;
     guint64 avail=available_kib();
     if(!low_memory || !avail || avail>=32*1024)return G_SOURCE_CONTINUE;
+    /* Never silently discard an active page. Warn even when there is no
+       eligible background tab, including the common one-view profile. */
     Tab *victim=NULL;
     for(int i=0;i<count();i++){Tab *t=tab_at(i);if(can_unload(t) && (!victim || t->last_used<victim->last_used))victim=t;}
     if(victim && auto_unload){unload(victim);msg("Low memory: background tab unloaded.");}
     else if(victim)msg("Low memory: unload background tabs in Settings.");
+    else if(avail<20*1024)msg("Very low memory: save your work, close the page or use lighter website options.");
     return G_SOURCE_CONTINUE;
 }
 static void memory_toggle(GtkToggleButton *button,gpointer p){
@@ -116,7 +125,7 @@ static void show_memory(void){
         char *line=strstr(psi,"some avg10=");if(line)stall=g_ascii_strtod(line+11,NULL);g_free(psi);
     }
     char *pressure=stall>=0?g_strdup_printf("%.2f%%",stall):g_strdup("unavailable");
-    char *info=g_strdup_printf("Available RAM: %" G_GUINT64_FORMAT " MiB\nSwap used: %" G_GUINT64_FORMAT " MiB\nMemory stall (10 s): %s\nLoaded tabs: %d / %d",avail/1024,(swap_total>=swap_free?swap_total-swap_free:0)/1024,pressure,live(),max_live);g_free(pressure);
+    char *info=g_strdup_printf("RAM headroom (system / cgroup): %" G_GUINT64_FORMAT " MiB\nSwap used: %" G_GUINT64_FORMAT " MiB\nMemory stall (10 s): %s\nLoaded tabs: %d / %d",avail/1024,(swap_total>=swap_free?swap_total-swap_free:0)/1024,pressure,live(),max_live);g_free(pressure);
     GtkWidget *label=gtk_label_new(info);g_free(info);gtk_box_pack_start(GTK_BOX(box),label,FALSE,FALSE,8);
     GtkWidget *a=gtk_check_button_new_with_label("Automatically unload background tabs");
     GtkWidget *s=gtk_check_button_new_with_label("Restore tabs after restart");

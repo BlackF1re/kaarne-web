@@ -18,12 +18,14 @@ HTML = b"""<!doctype html><meta charset="utf-8">
 <main><h1>Kaarne Web test</h1><img src="/pixel.svg" width="16" height="16"><input placeholder="Text input"></main>
 <script>
 (async () => {
- const repeat = location.pathname === '/repeat';
+ const repeat = location.pathname.endsWith('/repeat');
  if (!navigator.userAgent.includes("Mobile")) throw Error("mobile UA missing");
  const stored = localStorage.getItem('kaarne-test') === 'ok';
  const cookie = document.cookie.includes('kaarne-test=ok');
- const wasm = await WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0]));
- if (!wasm.instance) throw Error('Wasm failed');
+ if (!location.pathname.startsWith('/js-only/')) {
+   const wasm = await WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0]));
+   if (!wasm.instance) throw Error('Wasm failed');
+ }
  if (repeat && (!stored || !cookie)) throw Error('profile did not persist');
  localStorage.setItem('kaarne-test','ok');
  document.cookie='kaarne-test=ok; Max-Age=3600; Path=/; SameSite=Lax';
@@ -123,6 +125,89 @@ def main():
             thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
             url=f'http://127.0.0.1:{server.server_port}'
             try:
+                if mode == 'arm-js':
+                    env=profile(directory,'arm-js','EInk=true\nReduceMotion=true')
+                    run(browser,None,'^New tab
+                    env=profile(directory,'desktop')
+                    run(browser,None,'^New tab$',env,'native-start',False)
+                    run(browser,url+'/first','^KW_RENDER_OK$',env,'desktop-page',True)
+                    run(browser,url+'/repeat','^KW_PROFILE_OK$',env,'desktop-repeat',True)
+                    run(browser,None,'^KW_PROFILE_OK$',env,'lazy-session',False,restore=True)
+                if mode in ('all','eink'):
+                    env=profile(directory,'eink','EInk=true\nReduceMotion=true')
+                    run(browser,url+'/first','^KW_RENDER_OK$',env,'eink-page',True)
+                    # Mobile + scripts + images + third-party scripts and frames; no fonts/media/WebGL.
+                    env=profile(directory,'light','EInk=true\nReduceMotion=true\nContentVersion=2\nContent=1543')
+                    before=REQUESTS.count('/font.woff')
+                    run(browser,url+'/light','^KW_RENDER_OK$',env,'eink-light',True)
+                    if REQUESTS.count('/font.woff')!=before:
+                        raise RuntimeError('font filter did not block network request')
+                    # Mobile only; the static title proves page JS did not execute.
+                    env=profile(directory,'text','EInk=true\nReduceMotion=true\nContentVersion=2\nContent=1')
+                    before=REQUESTS.count('/pixel.svg')
+                    run(browser,url+'/text','^KW_STATIC$',env,'eink-text',True)
+                    if REQUESTS.count('/pixel.svg')!=before:
+                        raise RuntimeError('image filter did not block network request')
+            finally:
+                server.shutdown();thread.join()
+    print('Runtime fixture: PASS')
+if __name__=='__main__':
+    main()
+,env,'arm-native-start',False)
+                    run(browser,url+'/js-only/first','^KW_RENDER_OK
+                    env=profile(directory,'desktop')
+                    run(browser,None,'^New tab$',env,'native-start',False)
+                    run(browser,url+'/first','^KW_RENDER_OK$',env,'desktop-page',True)
+                    run(browser,url+'/repeat','^KW_PROFILE_OK$',env,'desktop-repeat',True)
+                    run(browser,None,'^KW_PROFILE_OK$',env,'lazy-session',False,restore=True)
+                if mode in ('all','eink'):
+                    env=profile(directory,'eink','EInk=true\nReduceMotion=true')
+                    run(browser,url+'/first','^KW_RENDER_OK$',env,'eink-page',True)
+                    # Mobile + scripts + images + third-party scripts and frames; no fonts/media/WebGL.
+                    env=profile(directory,'light','EInk=true\nReduceMotion=true\nContentVersion=2\nContent=1543')
+                    before=REQUESTS.count('/font.woff')
+                    run(browser,url+'/light','^KW_RENDER_OK$',env,'eink-light',True)
+                    if REQUESTS.count('/font.woff')!=before:
+                        raise RuntimeError('font filter did not block network request')
+                    # Mobile only; the static title proves page JS did not execute.
+                    env=profile(directory,'text','EInk=true\nReduceMotion=true\nContentVersion=2\nContent=1')
+                    before=REQUESTS.count('/pixel.svg')
+                    run(browser,url+'/text','^KW_STATIC$',env,'eink-text',True)
+                    if REQUESTS.count('/pixel.svg')!=before:
+                        raise RuntimeError('image filter did not block network request')
+            finally:
+                server.shutdown();thread.join()
+    print('Runtime fixture: PASS')
+if __name__=='__main__':
+    main()
+,env,'arm-js-page',True)
+                    run(browser,url+'/js-only/repeat','^KW_PROFILE_OK
+                    env=profile(directory,'desktop')
+                    run(browser,None,'^New tab$',env,'native-start',False)
+                    run(browser,url+'/first','^KW_RENDER_OK$',env,'desktop-page',True)
+                    run(browser,url+'/repeat','^KW_PROFILE_OK$',env,'desktop-repeat',True)
+                    run(browser,None,'^KW_PROFILE_OK$',env,'lazy-session',False,restore=True)
+                if mode in ('all','eink'):
+                    env=profile(directory,'eink','EInk=true\nReduceMotion=true')
+                    run(browser,url+'/first','^KW_RENDER_OK$',env,'eink-page',True)
+                    # Mobile + scripts + images + third-party scripts and frames; no fonts/media/WebGL.
+                    env=profile(directory,'light','EInk=true\nReduceMotion=true\nContentVersion=2\nContent=1543')
+                    before=REQUESTS.count('/font.woff')
+                    run(browser,url+'/light','^KW_RENDER_OK$',env,'eink-light',True)
+                    if REQUESTS.count('/font.woff')!=before:
+                        raise RuntimeError('font filter did not block network request')
+                    # Mobile only; the static title proves page JS did not execute.
+                    env=profile(directory,'text','EInk=true\nReduceMotion=true\nContentVersion=2\nContent=1')
+                    before=REQUESTS.count('/pixel.svg')
+                    run(browser,url+'/text','^KW_STATIC$',env,'eink-text',True)
+                    if REQUESTS.count('/pixel.svg')!=before:
+                        raise RuntimeError('image filter did not block network request')
+            finally:
+                server.shutdown();thread.join()
+    print('Runtime fixture: PASS')
+if __name__=='__main__':
+    main()
+,env,'arm-js-profile',True)
                 if mode in ('all','desktop'):
                     env=profile(directory,'desktop')
                     run(browser,None,'^New tab$',env,'native-start',False)

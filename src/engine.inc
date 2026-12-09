@@ -77,6 +77,7 @@ static __typeof__(&webkit_web_view_go_forward) kw_webkit_web_view_go_forward;
 static __typeof__(&webkit_web_view_go_to_back_forward_list_item) kw_webkit_web_view_go_to_back_forward_list_item;
 static __typeof__(&webkit_web_view_is_loading) kw_webkit_web_view_is_loading;
 static __typeof__(&webkit_web_view_is_playing_audio) kw_webkit_web_view_is_playing_audio;
+static __typeof__(&webkit_navigation_action_is_user_gesture) kw_webkit_navigation_action_is_user_gesture;
 static __typeof__(&webkit_web_view_load_uri) kw_webkit_web_view_load_uri;
 static __typeof__(&webkit_web_view_reload) kw_webkit_web_view_reload;
 static __typeof__(&webkit_web_view_restore_session_state) kw_webkit_web_view_restore_session_state;
@@ -269,6 +270,8 @@ static gboolean engine_load(void){
     if(!kw_webkit_web_view_is_loading){g_printerr("Missing WebKitGTK API: webkit_web_view_is_loading\n");goto fail;}
     kw_webkit_web_view_is_playing_audio=(__typeof__(kw_webkit_web_view_is_playing_audio))dlsym(handle,"webkit_web_view_is_playing_audio");
     if(!kw_webkit_web_view_is_playing_audio){g_printerr("Missing WebKitGTK API: webkit_web_view_is_playing_audio\n");goto fail;}
+    kw_webkit_navigation_action_is_user_gesture=(__typeof__(kw_webkit_navigation_action_is_user_gesture))dlsym(handle,"webkit_navigation_action_is_user_gesture");
+    if(!kw_webkit_navigation_action_is_user_gesture){g_printerr("Missing WebKitGTK API: webkit_navigation_action_is_user_gesture\n");goto fail;}
     kw_webkit_web_view_load_uri=(__typeof__(kw_webkit_web_view_load_uri))dlsym(handle,"webkit_web_view_load_uri");
     if(!kw_webkit_web_view_load_uri){g_printerr("Missing WebKitGTK API: webkit_web_view_load_uri\n");goto fail;}
     kw_webkit_web_view_reload=(__typeof__(kw_webkit_web_view_reload))dlsym(handle,"webkit_web_view_reload");
@@ -416,6 +419,7 @@ fail:
 #define webkit_web_view_go_to_back_forward_list_item kw_webkit_web_view_go_to_back_forward_list_item
 #define webkit_web_view_is_loading kw_webkit_web_view_is_loading
 #define webkit_web_view_is_playing_audio kw_webkit_web_view_is_playing_audio
+#define webkit_navigation_action_is_user_gesture kw_webkit_navigation_action_is_user_gesture
 #define webkit_web_view_load_uri kw_webkit_web_view_load_uri
 #define webkit_web_view_reload kw_webkit_web_view_reload
 #define webkit_web_view_restore_session_state kw_webkit_web_view_restore_session_state
