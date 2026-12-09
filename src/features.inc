@@ -281,13 +281,33 @@ static void edit_search(void){
     gtk_widget_destroy(d);
 }
 static void reader_ready(GObject *o,GAsyncResult *res,gpointer p){
-    (void)p;GError *error=NULL;
+    GtkWidget *page=p;GError *error=NULL;
     JSCValue *value=webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o),res,&error);
-    if(!value){if(win)msg(error?error->message:"Reader unavailable.");g_clear_error(&error);return;}
+    if(!value){if(win)msg(error?error->message:"Reader unavailable.");g_clear_error(&error);g_object_unref(page);return;}
     char *text=jsc_value_to_string(value);g_object_unref(value);
-    if(!win || !text){g_free(text);return;}
+    Tab *t=win && tabs && gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page)>=0?g_object_get_data(G_OBJECT(page),"tab"):NULL;
+    if(!t || t!=active() || G_OBJECT(t->view)!=o || !text || !*text){
+        g_free(text);g_object_unref(page);return;
+    }
+    /* User explicitly requested reader. Ask before discarding live state.
+       The GTK reader contains only the bounded text snapshot, no WebView. */
+    if(!downloads && !t->pinned && !webkit_web_view_is_loading(t->view) &&
+       !webkit_web_view_is_playing_audio(t->view) &&
+       webkit_web_view_get_camera_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
+       webkit_web_view_get_microphone_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
+       webkit_web_view_get_display_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE){
+        gboolean release=confirm("Unload the original webpage while reading? Unsaved forms and live state may be lost. Reload to return.");
+        t=win && tabs && gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page)>=0?g_object_get_data(G_OBJECT(page),"tab"):NULL;
+        if(!t || t!=active() || G_OBJECT(t->view)!=o){g_free(text);g_object_unref(page);return;}
+        if(release && !downloads && !t->pinned && !webkit_web_view_is_loading(t->view) &&
+           !webkit_web_view_is_playing_audio(t->view) &&
+           webkit_web_view_get_camera_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
+           webkit_web_view_get_microphone_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE &&
+           webkit_web_view_get_display_capture_state(t->view)==WEBKIT_MEDIA_CAPTURE_STATE_NONE)unload(t);
+    }
+    g_object_unref(page);
     GtkWidget *d=gtk_dialog_new_with_buttons("Reader",GTK_WINDOW(win),GTK_DIALOG_MODAL,"Close",GTK_RESPONSE_CLOSE,NULL);
-    gtk_window_set_default_size(GTK_WINDOW(d),660,680);
+    gtk_window_set_default_size(GTK_WINDOW(d),MIN(660,MAX(300,gtk_widget_get_allocated_width(win)-24)),MIN(680,MAX(160,gtk_widget_get_allocated_height(win)-80)));
     GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL),*view=gtk_text_view_new();
     gtk_text_view_set_editable(GTK_TEXT_VIEW(view),FALSE);gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(view),FALSE);
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view),GTK_WRAP_WORD_CHAR);
@@ -300,7 +320,7 @@ static void reader_ready(GObject *o,GAsyncResult *res,gpointer p){
 }
 static void show_reader(void){
     Tab *t=active();if(!t || !t->view)return;
-    webkit_web_view_evaluate_javascript(t->view,"(()=>{const a=document.querySelector('article,main,[role=main]')||document.body;return a?(a.innerText||'').slice(0,200000):''})()",-1,"kaarne-reader",NULL,NULL,reader_ready,NULL);
+    webkit_web_view_evaluate_javascript(t->view,"(()=>{const a=document.querySelector('article,main,[role=main]')||document.body;return a?(a.innerText||'').slice(0,200000):''})()",-1,"kaarne-reader",NULL,NULL,reader_ready,g_object_ref(t->page));
 }
 
 static gboolean release_context(gpointer p){

@@ -26,6 +26,7 @@ typedef enum {
 #define FULL_CONTENT (JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|AUTOPLAY|FONTS|THIRD_SCRIPTS|THIRD_FRAMES|TRACKERS|SERVICE_WORKERS|SPECULATION_PREFETCH)
 #define DEFAULT_CONTENT (MOBILE|JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|FONTS|THIRD_SCRIPTS|THIRD_FRAMES|SERVICE_WORKERS)
 static guint default_content=DEFAULT_CONTENT;
+static guint recommended_content(void){return very_low_memory && eink?DEFAULT_CONTENT & ~WEBGL:DEFAULT_CONTENT;}
 static char *home_uri;
 static guint search_engine;
 static const char *search_prefixes[]={"https://duckduckgo.com/?q=","https://www.google.com/search?q=","https://www.bing.com/search?q=","https://search.brave.com/search?q="};
@@ -298,6 +299,9 @@ static void apply_resource_features(WebKitSettings *settings,guint content){
         if(!g_strcmp0(g_getenv("KAARNE_WEB_SOFTWARE_CANVAS"),"1") &&
            (!g_strcmp0(id,"CanvasUsesAcceleratedDrawing") || !g_strcmp0(id,"CanvasUsesAcceleratedDrawingEnabled")))
             webkit_settings_set_feature_enabled(settings,feature,FALSE);
+        else if(!g_strcmp0(g_getenv("KAARNE_WEB_IMAGE_SUBSAMPLING"),"1") &&
+                (!g_strcmp0(id,"ImageSubsampling") || !g_strcmp0(id,"ImageSubsamplingEnabled")))
+            webkit_settings_set_feature_enabled(settings,feature,TRUE);
         else if(!g_strcmp0(id,"ServiceWorkers") || !g_strcmp0(id,"ServiceWorkersEnabled"))
             webkit_settings_set_feature_enabled(settings,feature,!!(content&SERVICE_WORKERS));
         else if(!g_strcmp0(id,"SpeculationRulesPrefetch") || !g_strcmp0(id,"SpeculationRulesPrefetchEnabled"))
@@ -772,6 +776,7 @@ static gboolean key_pressed(GtkWidget *w,GdkEventKey *e,gpointer p){
     if(modifiers==(GDK_CONTROL_MASK|GDK_SHIFT_MASK)){
         if(gdk_keyval_to_lower(e->keyval)==GDK_KEY_n)cmd="private";
         else if(gdk_keyval_to_lower(e->keyval)==GDK_KEY_t)cmd="reopen";
+        else if(gdk_keyval_to_lower(e->keyval)==GDK_KEY_r)cmd="reader";
     }else if(modifiers==GDK_CONTROL_MASK && e->keyval==GDK_KEY_Tab){
         if(count()>1){
             gtk_notebook_set_current_page(GTK_NOTEBOOK(tabs),(gtk_notebook_get_current_page(GTK_NOTEBOOK(tabs))+1)%count());
@@ -842,6 +847,7 @@ static void startup(GApplication *a,gpointer p){
     reduce_motion=eink;
     if(g_key_file_has_key(records,"Settings","ReduceMotion",NULL))reduce_motion=g_key_file_get_boolean(records,"Settings","ReduceMotion",NULL);
     GtkSettings *gtk=gtk_settings_get_default();if(gtk && eink)g_object_set(gtk,"gtk-enable-animations",FALSE,NULL);
+    default_content=recommended_content();
     if(g_key_file_has_key(records,"Settings","Content",NULL)){
         default_content=(guint)g_key_file_get_integer(records,"Settings","Content",NULL)&(FULL_CONTENT|MOBILE);
         if(!g_key_file_has_key(records,"Settings","ContentVersion",NULL))default_content|=FONTS|THIRD_SCRIPTS|THIRD_FRAMES;

@@ -25,3 +25,11 @@ and zram, memory/CPU/temperature, sleep/reconnect and flash writes. Test
 large JPEG/WebP/PNG/AVIF with original pixel access and zoom before
 changing decode policy. Do not bypass the distro E Ink driver or change
 physical waveforms. Keep full HTML/CSS/JS, Canvas and site storage.
+
+Fresh compact E Ink profiles default to WebGL off (38 MiB measured
+savings in the WebGL fixture). Explicit stored defaults and per-site
+options still work; full mode restores WebGL. Native text reader can
+explicitly discard the original live page, except protected or busy
+pages. The reader remains text-only, not a full article extractor.
+Image subsampling is an opt-in feature probe, not a proven decoder
+optimization; do not enable without pixel correctness measurements.

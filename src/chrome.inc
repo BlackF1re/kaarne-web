@@ -144,7 +144,7 @@ static void show_menu(void){
     panel_row(body,"history","Recently closed","reopen");divider(body);
     panel_row(body,"settings","Connection and permissions","site-info");divider(body);
     panel_row(body,"settings","Save page","save-page");divider(body);
-    panel_row(body,"bookmark","Read as text","reader");divider(body);
+    panel_row(body,"bookmark","Read as text / unload","reader");divider(body);
     panel_row(body,"settings","Saved login","passwords");divider(body);
     panel_row(body,"settings","Fullscreen","fullscreen");divider(body);
     panel_row(body,"settings","Settings","settings");
@@ -311,7 +311,7 @@ static void show_content(gboolean defaults){
     gtk_widget_show_all(d);
     int response;
     while((response=gtk_dialog_run(GTK_DIALOG(d)))>=1 && response<=4){
-        guint preset=response==1?FULL_CONTENT:response==3?(JAVASCRIPT|IMAGES|THIRD_SCRIPTS|THIRD_FRAMES):response==4?DEFAULT_CONTENT:0;
+        guint preset=response==1?FULL_CONTENT:response==3?(JAVASCRIPT|IMAGES|THIRD_SCRIPTS|THIRD_FRAMES):response==4?recommended_content():0;
         for(guint i=response==4?0:1;i<G_N_ELEMENTS(names);i++)gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]),!!(preset&(1u<<i)));
     }
     if(response==GTK_RESPONSE_ACCEPT){
