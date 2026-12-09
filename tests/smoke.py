@@ -23,6 +23,8 @@ HTML = b"""<!doctype html><meta charset="utf-8">
  if (!navigator.userAgent.includes("Mobile")) throw Error("mobile UA missing");
  const stored = localStorage.getItem('kaarne-test') === 'ok';
  const cookie = document.cookie.includes('kaarne-test=ok');
+ const privateFixture = location.pathname === '/js-only/private';
+ if (privateFixture && (stored || cookie)) throw Error('regular profile leaked into private tab');
  if (!location.pathname.startsWith('/js-only/')) {
    const wasm = await WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0]));
    if (!wasm.instance) throw Error('Wasm failed');
@@ -30,7 +32,7 @@ HTML = b"""<!doctype html><meta charset="utf-8">
  if (repeat && (!stored || !cookie)) throw Error('profile did not persist');
  localStorage.setItem('kaarne-test','ok');
  document.cookie='kaarne-test=ok; Max-Age=3600; Path=/; SameSite=Lax';
- document.title = repeat ? 'KW_PROFILE_OK' : 'KW_RENDER_OK';
+ document.title = privateFixture ? 'KW_PRIVATE_OK' : repeat ? 'KW_PROFILE_OK' : 'KW_RENDER_OK';
 })().catch(e => { document.title='KW_FAIL'; document.body.textContent=e.message; });
 </script>"""
 REQUESTS = []
@@ -107,6 +109,38 @@ def run(browser,url,title,env,label,expect_web,restore=False):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+def remote_and_private(browser,url,env):
+    """Check desktop forwarding, single process ownership, and private storage."""
+    absent=subprocess.run([browser,'--remote-only',url+'/js-only/absent'],env=env,
+                          capture_output=True,timeout=15)
+    if absent.returncode==0 or '/js-only/absent' in REQUESTS:
+        raise RuntimeError('remote-only unexpectedly started a browser')
+    proc=subprocess.Popen([browser,url+'/js-only/first'],env=env)
+    try:
+        wid=find_window(proc,'^KW_RENDER_OK$')
+        subprocess.run([browser,'--remote-only',url+'/js-only/repeat'],env=env,check=True,timeout=15)
+        wid=find_window(proc,'^KW_PROFILE_OK$')
+        key(wid,'ctrl+shift+n')
+        key(wid,'ctrl+l')
+        subprocess.run(['xdotool','type','--clearmodifiers',url+'/js-only/private'],check=True,timeout=10)
+        key(wid,'Return')
+        wid=find_window(proc,'^Private — KW_PRIVATE_OK$')
+        key(wid,'ctrl+w')
+        wid=find_window(proc,'^KW_PROFILE_OK$')
+        key(wid,'ctrl+q')
+        dialog=find_window(proc,'^Confirm action$',10)
+        key(dialog,'alt+p')
+        if proc.wait(timeout=20)!=0:
+            raise RuntimeError('private/remote shutdown failed')
+        print('Remote activation and private isolation: PASS',flush=True)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill();proc.wait()
 
 def crash_recovery(browser,url,env):
     """Kill only the fixture's renderer, then explicitly reload."""
@@ -188,6 +222,7 @@ def main():
                     run(browser,url+'/repeat','^KW_PROFILE_OK$',env,'desktop-repeat',True)
                     run(browser,None,'^KW_PROFILE_OK$',env,'lazy-session',False,restore=True)
                     crash_recovery(browser,url,profile(directory,'crash','EInk=true'))
+                    remote_and_private(browser,url,profile(directory,'remote','EInk=true'))
                 if mode in ('all','eink'):
                     env=profile(directory,'eink','EInk=true\nReduceMotion=true')
                     run(browser,url+'/first','^KW_RENDER_OK$',env,'eink-page',True)
