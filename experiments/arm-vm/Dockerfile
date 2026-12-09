@@ -7,8 +7,18 @@ RUN printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d && chmod 755 /usr/sbin
        build-essential pkg-config dpkg-dev libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-1-dev \
        xvfb xauth xdotool dbus-daemon bubblewrap python3 fonts-dejavu-core libgl1-mesa-dri \
        iproute2 procps ca-certificates at-spi2-core libwebp-dev python3-pil zstd \
-    && test -s /boot/vmlinuz-$(ls /lib/modules | head -n1) \
-    && test -s /boot/initrd.img-$(ls /lib/modules | head -n1)
+    && kernel=$(ls /lib/modules | head -n1) \
+    && test -s "/boot/vmlinuz-$kernel" \
+    && printf 'virtio_mmio\nvirtio_blk\next4\n' >> /etc/initramfs-tools/modules \
+    && printf 'MODULES=most\n' > /etc/initramfs-tools/conf.d/kw-virtio \
+    && update-initramfs -u -k "$kernel" \
+    && test -s "/boot/initrd.img-$kernel" \
+    && lsinitramfs "/boot/initrd.img-$kernel" > /tmp/kw-initrd-files \
+    && for pair in 'VIRTIO_MMIO:virtio_mmio' 'VIRTIO_BLK:virtio_blk' 'EXT4_FS:ext4'; do \
+         config=${pair%:*}; module=${pair#*:}; \
+         grep -qx "CONFIG_$config=y" "/boot/config-$kernel" || \
+           grep -Eq "/$module\\.ko(\\.(xz|zst|gz))?$" /tmp/kw-initrd-files || exit 1; \
+       done
 COPY . /src
 RUN sh /src/packaging/build-deb.sh /tmp/kw-deb cortex-a8 \
     && apt-get install -y --no-install-recommends /tmp/kw-deb/*.deb \

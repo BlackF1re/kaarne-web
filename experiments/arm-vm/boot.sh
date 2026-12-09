@@ -22,6 +22,6 @@ timeout 55m qemu-system-arm -machine virt -cpu cortex-a15 -m 768 -smp 1 \
     -nographic -no-reboot -nic none -kernel vmlinuz -initrd initrd.img \
     -drive if=none,file=guest.ext4,format=raw,id=guest \
     -device virtio-blk-device,drive=guest \
-    -append 'root=/dev/vda rw console=ttyAMA0 systemd.show_status=0' \
+    -append 'root=/dev/vda rw console=ttyAMA0 systemd.show_status=0 panic=10' \
     2>&1 | tee results/serial.log
 grep -aEq '^KW_VM_RESULT=0[[:space:]]*$' results/serial.log

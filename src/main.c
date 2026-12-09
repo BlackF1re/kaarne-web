@@ -313,13 +313,22 @@ static void apply_resource_features(WebKitSettings *settings,guint content){
             webkit_settings_set_feature_enabled(settings,feature,!!(content&SPECULATION_PREFETCH));
         else if(reader_no_media() && (!g_strcmp0(id,"WebCodecsAudio") || !g_strcmp0(id,"WebCodecsAudioEnabled") ||
                 !g_strcmp0(id,"WebCodecsVideo") || !g_strcmp0(id,"WebCodecsVideoEnabled") ||
-                !g_strcmp0(id,"EncryptedMediaAPI") || !g_strcmp0(id,"EncryptedMediaAPIEnabled")))
+                !g_strcmp0(id,"EncryptedMediaAPI") || !g_strcmp0(id,"EncryptedMediaAPIEnabled") ||
+                !g_strcmp0(id,"MediaSourceInWorker") || !g_strcmp0(id,"MediaSourceInWorkerEnabled")))
             webkit_settings_set_feature_enabled(settings,feature,FALSE);
         else if(very_low_memory && eink && (!g_strcmp0(id,"Notifications") || !g_strcmp0(id,"NotificationsEnabled") ||
                  !g_strcmp0(id,"PDFJSViewer") || !g_strcmp0(id,"PDFJSViewerEnabled")))
             webkit_settings_set_feature_enabled(settings,feature,FALSE);
     }
     webkit_feature_list_unref(list);
+}
+static void disable_reader_media(WebKitSettings *s){
+    if(!reader_no_media())return;
+    webkit_settings_set_enable_media(s,FALSE);
+    webkit_settings_set_enable_webaudio(s,FALSE);
+    webkit_settings_set_enable_webrtc(s,FALSE);
+    g_object_set(s,"enable-media-stream",FALSE,"enable-mediasource",FALSE,
+        "enable-media-capabilities",FALSE,"enable-encrypted-media",FALSE,NULL);
 }
 static void apply_content(Tab *t) {
     t->content=allowed_content(t->content);
@@ -345,9 +354,9 @@ static void apply_content(Tab *t) {
     /* The RTC setter enables capture when true, but does not disable it
        when false. Keep the two settings consistent. */
     g_object_set(s,"enable-media-stream",!!(t->content & WEBRTC),NULL);
-    if(reader_no_media())g_object_set(s,"enable-mediasource",FALSE,"enable-media-capabilities",FALSE,NULL);
     webkit_settings_set_media_playback_requires_user_gesture(s,!(t->content & AUTOPLAY));
     apply_resource_features(s,t->content);
+    disable_reader_media(s);
     filters_apply(t);
 }
 static void apply_profile(Tab *t) {
@@ -413,13 +422,17 @@ static void setup(Tab *t,WebKitWebView *related) {
     t->crashed=FALSE;
     if(t->placeholder){gtk_widget_destroy(t->placeholder);t->placeholder=NULL;}
     WebKitUserContentManager *manager=webkit_user_content_manager_new();
-    if(related)t->view=WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,"related-view",related,
-        "user-content-manager",manager,NULL));
-    else t->view=WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,"web-context",context,
-        "is-ephemeral",t->private_tab,"user-content-manager",manager,NULL));
-    g_object_unref(manager);
     WebKitSettings *s=webkit_settings_new();
-    webkit_web_view_set_settings(t->view,s);g_object_unref(s);
+    /* Supply preferences during construction, before the first document
+       or worker can observe the default media capabilities. */
+    disable_reader_media(s);
+    apply_resource_features(s,allowed_content(t->content));
+    if(related)t->view=WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,"related-view",related,
+        "user-content-manager",manager,"settings",s,NULL));
+    else t->view=WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW,"web-context",context,
+        "is-ephemeral",t->private_tab,"user-content-manager",manager,"settings",s,NULL));
+    g_object_unref(manager);
+    g_object_unref(s);
     s=webkit_web_view_get_settings(t->view);
     webkit_settings_set_javascript_can_open_windows_automatically(s,FALSE);
     webkit_settings_set_enable_site_specific_quirks(s,TRUE);

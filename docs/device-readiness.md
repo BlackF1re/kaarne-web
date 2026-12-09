@@ -185,3 +185,15 @@ keeps Canvas 2D, disables MediaSource and MediaCapabilities explicitly,
 and reports fixture assertions immediately via the window title. Probe
 reference media test is preserved for A/B. All resource-limit failures
 still fail their respective jobs; no OOM suppression or budget increase.
+
+CI 48279943417 on 31ca307: all 160 MiB product fixtures except the
+negative media gate passed; only residual MediaSource exposure failed.
+At 150 MiB large WebP additionally OOMed. The stock browser now sets
+media preferences before WebView construction and repeats them after
+feature flags, explicitly disabling worker MSE and encrypted media.
+The strict capability gate is unchanged pending verification. Earlier
+custom engine CI 48268201765 compiled and installed the patched engine,
+passed ordinary JS, failed Wasm, and produced a lab-only archive; guest
+boot failed before any test (missing /dev/vda). Force virtio_mmio,
+virtio_blk and ext4 into initramfs, verify module inclusion or built-in
+configuration, and reboot on initramfs panic instead of sitting at a shell.
