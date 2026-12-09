@@ -366,6 +366,7 @@ static void chrome_css(void){
 static void make_window(void){
     chrome_css();
     win=gtk_application_window_new(app);style(win,"kw-window");
+    gtk_window_set_wmclass(GTK_WINDOW(win),"kaarne-web","KaarneWeb");
     gtk_window_set_title(GTK_WINDOW(win),"Kaarne Web");
     gtk_window_set_default_size(GTK_WINDOW(win),720,800);
     g_signal_connect(win,"key-press-event",G_CALLBACK(key_pressed),NULL);

@@ -916,6 +916,10 @@ int main(int argc,char **argv){
     if(argc==2 && !strcmp(argv[1],"--version")){if(!engine_load())return 1;g_print("Kaarne Web 0.1.0 (WebKit %u.%u.%u)\n",webkit_get_major_version(),webkit_get_minor_version(),webkit_get_micro_version());return 0;}
     if(geteuid()==0){g_printerr("Run as the desktop user, not root.\n");return 1;}
     umask(077);
+    /* Desktop integration can forward URLs to an already scoped instance.
+       Never fall back to starting an unscoped local browser. */
+    gboolean remote_only=argc>=2 && !strcmp(argv[1],"--remote-only");
+    if(remote_only){argv[1]=argv[0];argv++;argc--;}
     const char *tune=g_getenv("KAARNE_WEB_RENDER_PROFILE");
     /* Cortex-A8 is single core; avoid parallel software raster/llvmpipe workers.
      * Explicit profile "default" restores engine defaults for A/B comparison. */
@@ -926,7 +930,7 @@ int main(int argc,char **argv){
         g_setenv("LP_NUM_THREADS","1",FALSE);
         if(!strcmp(tune,"single-worker-shm"))g_setenv("WEBKIT_DMABUF_RENDERER_FORCE_SHM","1",FALSE);
     }
-    app=gtk_application_new("io.github.blackf1re.KaarneWeb",G_APPLICATION_HANDLES_COMMAND_LINE);
+    app=gtk_application_new("io.github.blackf1re.KaarneWeb",G_APPLICATION_HANDLES_COMMAND_LINE | (remote_only?G_APPLICATION_IS_LAUNCHER:0));
     g_signal_connect(app,"startup",G_CALLBACK(startup),NULL);g_signal_connect(app,"command-line",G_CALLBACK(launch),NULL);
     int rc=g_application_run(G_APPLICATION(app),argc,argv);
     if(records_timer)save_records();
