@@ -84,3 +84,11 @@ WebKit change. A JS-passing custom build with failed Wasm now emits
 only LAB-ONLY-no-wasm-* archive and returns failure. Explicit --js-only
 local decoder/JS fixtures can test it independently without weakening
 the normal Wasm gate. No lab artifact is a release package.
+
+The custom-engine workflow now automatically imports its isolated archive
+into a separate no-NIC ARM guest, even if the standalone Wasm gate failed.
+The diagnostic guest checks actual libwebkit resolution and compares stock
+and custom engines in fresh 144/160 MiB cgroups with the measured heap-min
+and no-WebGL policy. Custom failures fail the decoder VM gate. Stock
+failures remain visible as the control. This does not certify the custom
+engine for release; the independent Wasm gate stays red.

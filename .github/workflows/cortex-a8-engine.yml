@@ -1,7 +1,7 @@
 name: Cortex-A8 WebKitGTK
 on:
   pull_request:
-    paths: ['experiments/cortex-a8/**','.github/workflows/cortex-a8-engine.yml']
+    paths: ['experiments/cortex-a8/**','experiments/arm-vm/**','tests/webp_direct.c','tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/generate_images.py','.github/workflows/cortex-a8-engine.yml']
   workflow_dispatch:
     inputs:
       profile:
@@ -23,6 +23,8 @@ jobs:
   engine:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    outputs:
+      archive_ready: ${{ steps.archive.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -40,6 +42,15 @@ jobs:
         run: |
           mkdir -p out
           docker run --rm -e JOBS=2 -v "$PWD/out:/out" kw-cortex-a8 "$PROFILE" "$PHASE"
+      - name: Detect a completed diagnostic or release archive
+        id: archive
+        if: always()
+        run: |
+          if [ -s out/SHA256SUMS ] && compgen -G 'out/*.tar.zst' >/dev/null; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,3 +58,38 @@ jobs:
           path: out/
           if-no-files-found: warn
           retention-days: 14
+  decoder-vm:
+    needs: engine
+    if: ${{ always() && needs.engine.outputs.archive_ready == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Build stock ARM guest
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm e2fsprogs
+          mkdir -p results
+          set -o pipefail
+          docker build --platform linux/arm/v7 -f experiments/arm-vm/Dockerfile -t kw-arm-guest . 2>&1 | tee results/build.log
+      - uses: actions/download-artifact@v4
+        with:
+          name: webkitgtk-cortex-a8-${{ inputs.profile || 'o2' }}
+          path: engine-artifact
+      - name: Add isolated engine to guest (not a package install)
+        run: |
+          (cd engine-artifact && sha256sum -c SHA256SUMS)
+          mkdir lab
+          cp engine-artifact/*.tar.zst lab/
+          docker build --platform linux/arm/v7 -f experiments/arm-vm/lab.Dockerfile -t kw-arm-lab lab
+      - name: Compare stock and custom decoder in offline ARM VM
+        run: bash experiments/arm-vm/boot.sh kw-arm-lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: custom-engine-decoder-vm
+          path: results/
+          if-no-files-found: warn

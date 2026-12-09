@@ -24,29 +24,10 @@ jobs:
       - name: Build ARMhf Debian guest and browser
         run: |
           mkdir -p results
-          docker build --platform linux/arm/v7 -f experiments/arm-vm/Dockerfile -t kw-arm-guest . 2>&1 | tee results/build.log
-          cid=$(docker create --platform linux/arm/v7 kw-arm-guest)
-          mkdir -p rootfs
-          docker export "$cid" | sudo tar --numeric-owner -xf - -C rootfs
-          docker rm "$cid"
-          kernel=$(find rootfs/boot -name 'vmlinuz-*' -type f -print -quit)
-          initrd=$(find rootfs/boot -name 'initrd.img-*' -type f -print -quit)
-          test -s "$kernel" && test -s "$initrd"
-          sudo cp "$kernel" vmlinuz
-          sudo cp "$initrd" initrd.img
-          sudo chmod 644 vmlinuz initrd.img
-          truncate -s 4G guest.ext4
-          sudo mkfs.ext4 -q -F -d rootfs guest.ext4
-      - name: Boot actual ARM Linux kernel and run sandboxed UI
-        run: |
           set -o pipefail
-          timeout 25m qemu-system-arm -machine virt -cpu cortex-a15 -m 768 -smp 1 \
-            -nographic -no-reboot -nic none -kernel vmlinuz -initrd initrd.img \
-            -drive if=none,file=guest.ext4,format=raw,id=guest \
-            -device virtio-blk-device,drive=guest \
-            -append 'root=/dev/vda rw console=ttyAMA0 systemd.show_status=0' \
-            2>&1 | tee results/serial.log
-          grep -aEq '^KW_VM_RESULT=0[[:space:]]*$' results/serial.log
+          docker build --platform linux/arm/v7 -f experiments/arm-vm/Dockerfile -t kw-arm-guest . 2>&1 | tee results/build.log
+      - name: Boot actual ARM Linux kernel and run sandboxed UI
+        run: bash experiments/arm-vm/boot.sh kw-arm-guest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
