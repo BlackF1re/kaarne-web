@@ -1,0 +1,15 @@
+# Build environment only; the release .deb never bundles WebKit.
+ARG DISTRO=debian:trixie
+FROM ${DISTRO}
+ARG APT_EPOCH
+RUN set -eux; echo "APT refresh epoch: $APT_EPOCH"; \
+    apt-get update; \
+    . /etc/os-release; \
+    icons=adwaita-icon-theme; \
+    if [ "$ID" = ubuntu ]; then icons=adwaita-icon-theme-full; fi; \
+    apt-get install -y --no-install-recommends \
+        build-essential pkg-config dpkg-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+        libsecret-1-dev desktop-file-utils xvfb xauth ca-certificates bubblewrap \
+        "$icons" librsvg2-common gstreamer1.0-plugins-base gstreamer1.0-plugins-good; \
+    useradd -m kwtester; \
+    rm -rf /var/lib/apt/lists/*

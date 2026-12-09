@@ -39,7 +39,7 @@ if [ -s /etc/kw-engine-lab ]; then
                     if systemd-run --quiet --wait --pipe --collect --unit="$unit" \
                         --property=User=tester --property=MemoryAccounting=yes \
                         --property=MemoryMax="${budget}M" --property=MemorySwapMax=0 \
-                        --property=TimeoutStartSec=180s \
+                        --property=RuntimeMaxSec=180s \
                         --setenv=XDG_RUNTIME_DIR=/run/kw-runtime \
                         --setenv=LD_LIBRARY_PATH="$library" \
                         --setenv=KAARNE_EXPECT_READER="$reader" \

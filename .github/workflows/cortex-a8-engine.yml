@@ -1,19 +1,13 @@
 name: Cortex-A8 WebKitGTK
 on:
-  # Push filters compare this push, not the entire stacked PR diff.
-  push:
-    branches: ['main', 'optimization/**', 'experiment/**']
-    paths: ['experiments/cortex-a8/**','experiments/arm-vm/**','tests/webp_direct.c','tests/engine_bench.py','tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/generate_images.py','.github/workflows/cortex-a8-engine.yml']
-  pull_request:
-    types: [opened, reopened]
-    paths: ['experiments/cortex-a8/**','experiments/arm-vm/**','tests/webp_direct.c','tests/engine_bench.py','tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/generate_images.py','.github/workflows/cortex-a8-engine.yml']
+  # Explicit laboratory jobs, never part of normal package/release builds.
   workflow_dispatch:
     inputs:
       profile:
         description: Compiler optimization profile
         type: choice
         options: [o2, os, reader-o2, reader-os]
-        default: o2
+        default: reader-o2
       phase:
         description: Configure only or compile full engine
         type: choice
@@ -22,33 +16,61 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cortex-a8-engine-${{ github.head_ref || github.ref_name }}
+  group: cortex-a8-engine-lab
   cancel-in-progress: false
 jobs:
   engine:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: ${{ fromJSON(inputs.profile && format('["{0}"]', inputs.profile) || '["o2","reader-o2"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: arm
-      - name: Build ARMhf sysroot and native cross compiler image
-        run: |
-          df -h
-          docker build --progress=plain -f experiments/cortex-a8/Dockerfile -t kw-cortex-a8 .
-          df -h
+      - uses: docker/setup-buildx-action@v3
+      - name: Refresh sysroot cache weekly
+        id: apt
+        run: echo "epoch=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Build cached ARMhf sysroot and native cross compiler image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: experiments/cortex-a8/Dockerfile
+          platforms: linux/amd64
+          build-args: APT_EPOCH=${{ steps.apt.outputs.epoch }}
+          tags: kw-cortex-a8:latest
+          load: true
+          cache-from: type=gha,scope=kw-engine-toolchain
+          cache-to: type=gha,mode=max,scope=kw-engine-toolchain,ignore-error=true
+      - name: Restore source and compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: engine-cache
+          key: kw-engine-${{ inputs.profile }}-${{ hashFiles('experiments/cortex-a8/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            kw-engine-${{ inputs.profile }}-${{ hashFiles('experiments/cortex-a8/**') }}-
+            kw-engine-${{ inputs.profile }}-
       - name: Compile WebKitGTK for Cortex-A8
         env:
-          PROFILE: ${{ matrix.profile }}
+          PROFILE: ${{ inputs.profile }}
           PHASE: ${{ inputs.phase || 'build' }}
         run: |
-          mkdir -p out
-          docker run --rm -e JOBS=2 -v "$PWD/out:/out" kw-cortex-a8 "$PROFILE" "$PHASE"
+          mkdir -p out engine-cache
+          # Reserve two GiB for the host/linker and three GiB per compile worker.
+          available=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+          jobs=$(( (available - 2048) / 3072 ))
+          cpus=$(nproc)
+          (( jobs < 1 )) && jobs=1
+          (( jobs > cpus )) && jobs=$cpus
+          (( jobs > 4 )) && jobs=4
+          echo "Build workers: $jobs; available host memory: ${available} MiB"
+          docker run --rm -e JOBS="$jobs" -v "$PWD/engine-cache:/cache" -v "$PWD/out:/out" kw-cortex-a8 "$PROFILE" "$PHASE"
+      - name: Save compiler cache even when capability qualification fails
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: engine-cache
+          key: kw-engine-${{ inputs.profile }}-${{ hashFiles('experiments/cortex-a8/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Detect a completed diagnostic or release archive
         id: archive
         if: always()
@@ -61,19 +83,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: webkitgtk-cortex-a8-${{ matrix.profile }}
+          name: webkitgtk-cortex-a8-${{ inputs.profile }}
           path: out/
           if-no-files-found: warn
           retention-days: 14
   decoder-vm:
     needs: engine
-    if: ${{ !cancelled() && inputs.phase != 'configure' }}
+    if: ${{ !cancelled() && inputs.phase != 'configure' && needs.engine.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 100
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: ${{ fromJSON(inputs.profile && format('["{0}"]', inputs.profile) || '["o2","reader-o2"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -88,7 +106,7 @@ jobs:
           docker build --platform linux/arm/v7 -f experiments/arm-vm/Dockerfile -t kw-arm-guest . 2>&1 | tee results/build.log
       - uses: actions/download-artifact@v4
         with:
-          name: webkitgtk-cortex-a8-${{ matrix.profile }}
+          name: webkitgtk-cortex-a8-${{ inputs.profile }}
           path: engine-artifact
       - name: Add isolated engine to guest (not a package install)
         run: |
@@ -101,6 +119,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: custom-engine-decoder-vm-${{ matrix.profile }}
+          name: custom-engine-decoder-vm-${{ inputs.profile }}
           path: results/
           if-no-files-found: warn

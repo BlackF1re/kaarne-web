@@ -38,6 +38,10 @@ The generic build is device-independent. The Cortex-A8 profile uses Thumb-2, NEO
 
 Run `kaarne-web [URL]` as a regular desktop user. Menu contains website options, display, memory, session and privacy settings. The mobile preference is a User-Agent hint. Set `KAARNE_WEB_LIVE_TABS` to override the live-view limit (1–128). Automatic unloading is opt-in and can lose live page state.
 
+## CI and releases
+
+Normal package builds use distro WebKit; ARM64 runs natively and dependency images are cached with weekly security refresh. The expensive custom Cortex-A8 WebKit build, ARM system VM, and existing engine artifact recheck are explicit Actions workflows, independent of release packaging. Use the artifact recheck rather than recompiling unchanged WebKit. Bump VERSION for the next public preview.
+
 ## Engine development
 
 The GTK3/WebKitGTK engine is the sole production candidate. See [low-RAM optimization](docs/gtk-lowram.md) and [Cortex-A8 engine](docs/cortex-a8-engine.md). Device qualification remains required.

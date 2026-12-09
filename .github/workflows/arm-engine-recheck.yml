@@ -1,18 +1,15 @@
 name: ARM engine artifact recheck
 on:
-  push:
-    branches: ['optimization/**', 'experiment/**']
-    paths: ['.github/workflows/arm-engine-recheck.yml']
   workflow_dispatch:
     inputs:
       run_id:
         description: Existing Cortex-A8 engine workflow run ID
         required: true
-        default: '48268201765'
+        default: '48279927105'
       revision:
         description: Exact expected source commit of the artifact
         required: true
-        default: '982a279e1f11845f4479ebc938d8ba01bc1837f8'
+        default: '31ca307dda471286adc55dc0764f36c256238530'
       profile:
         type: choice
         options: [o2, os, reader-o2, reader-os]
@@ -32,8 +29,8 @@ jobs:
       - name: Verify provenance of existing engine artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '48268201765' }}
-          REVISION: ${{ inputs.revision || '982a279e1f11845f4479ebc938d8ba01bc1837f8' }}
+          RUN_ID: ${{ inputs.run_id || '48279927105' }}
+          REVISION: ${{ inputs.revision || '31ca307dda471286adc55dc0764f36c256238530' }}
         run: |
           [[ "$RUN_ID" =~ ^[0-9]+$ && "$REVISION" =~ ^[0-9a-f]{40}$ ]]
           actual=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .head_sha)
@@ -43,7 +40,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: webkitgtk-cortex-a8-${{ inputs.profile || 'o2' }}
-          run-id: ${{ inputs.run_id || '48268201765' }}
+          run-id: ${{ inputs.run_id || '48279927105' }}
           github-token: ${{ github.token }}
           path: engine-artifact
       - name: Verify archive checksum

@@ -3,7 +3,9 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    paths: ['src/**','data/**','packaging/**','tests/smoke.py','tests/memory.py','Makefile','VERSION','.github/workflows/build.yml','docs/release-notes.md']
   pull_request:
+    paths: ['src/**','data/**','packaging/**','tests/smoke.py','tests/memory.py','Makefile','VERSION','.github/workflows/build.yml','docs/release-notes.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   debian:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -56,25 +58,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
-        if: matrix.name != 'amd64'
+        if: matrix.platform == 'linux/arm/v7'
         with:
           platforms: arm,arm64
+      - uses: docker/setup-buildx-action@v3
+      - name: Refresh dependency cache weekly
+        id: apt
+        run: echo "epoch=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Prepare cached distro build environment
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packaging/Dockerfile.ci
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            DISTRO=${{ matrix.distro }}
+            APT_EPOCH=${{ steps.apt.outputs.epoch }}
+          tags: kw-package-builder:ci
+          load: true
+          cache-from: type=gha,scope=kw-package-${{ matrix.family }}-${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=kw-package-${{ matrix.family }}-${{ matrix.name }},ignore-error=true
       - name: Build and test Debian package
         env:
           PLATFORM: ${{ matrix.platform }}
           PROFILE: ${{ matrix.profile }}
-          DISTRO: ${{ matrix.distro }}
         run: |
           mkdir -p dist
           docker run --rm --platform "$PLATFORM" -e PROFILE \
             -v "$PWD:/src:ro" -v "$PWD/dist:/out" \
-            "$DISTRO" sh -ec '
-              apt-get update
-              apt-get install -y --no-install-recommends build-essential pkg-config dpkg-dev libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-1-dev desktop-file-utils
+            kw-package-builder:ci sh -ec '
               desktop-file-validate /src/data/kaarne-web.desktop
               sh /src/packaging/build-deb.sh /out "$PROFILE"
-              apt-get install -y --no-install-recommends /out/*.deb xvfb xauth
-              useradd -m kwtester
+              apt-get install -y --no-install-recommends /out/*.deb
               runuser -u kwtester -- xvfb-run -a /usr/bin/kaarne-web --check-icons
               runuser -u kwtester -- /usr/bin/kaarne-web --version
               cd /out
@@ -183,33 +198,3 @@ jobs:
           gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "Kaarne Web $tag" \
             --notes-file docs/release-notes.md --prerelease
-  cleanup-merged:
-    # Explicit, lease-protected one-time consolidation; never delete new work.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Remove only the exact already merged development refs
-        run: |
-          set -euo pipefail
-          while read -r branch expected; do
-            [ -n "$branch" ] || continue
-            ref="refs/heads/$branch"
-            remote=$(git ls-remote --heads origin "$ref" | cut -f1)
-            if [ -z "$remote" ]; then continue; fi
-            if [ "$remote" != "$expected" ]; then
-              echo "Preserving $branch: new commits detected"; continue
-            fi
-            git merge-base --is-ancestor "$expected" HEAD
-            git push --force-with-lease="$ref:$expected" origin ":$ref"
-          done <<'BRANCHES'
-          ui/kaarne-chrome 6fe64727d7fde20e5f274d33e31c4cd12b201e90
-          experiment/wpe fbc3edcc69b3b08c8ab76669f676dd5d1f012333
-          optimization/gtk-lowram 871019a22431bd0c90c044cabb6ef8c06788ab6c
-          optimization/gtk-next a80c7e58ba9513190546bbd64c2f9d7658d8787a
-          optimization/heap-pressure 70d2ad93a34be90f1605803791c035bb82293251
-          BRANCHES

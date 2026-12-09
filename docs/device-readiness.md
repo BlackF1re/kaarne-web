@@ -210,3 +210,23 @@ The GTK shell now uses standard Adwaita symbolic action icons at 32 px
 with 64 px touch targets. Debian package depends on adwaita-icon-theme.
 --check-icons validates all action icon names in Adwaita on CI's X server.
 The application branding icon is unchanged. No relaxation of OOM gates.
+
+## CI timing and system VM result, 2026-12-09
+
+Release v0.1.0 published from run 48301745036: Debian amd64 job 52 s,
+Ubuntu armhf 3m51s, Debian Cortex-A8 7m22s; all packages and publication
+about nine minutes. Custom WebKit reference build 148263054688 took
+106m14s and failed Wasm only after compilation; not a release dependency.
+Repeated custom-engine and full-system VM jobs are now manual laboratory
+workflows. Package dependency images use per-distro/target BuildKit cache
+with weekly apt refresh; ARM64 uses native hosted runners. Engine build
+uses ccache and verified cached source tarball, adaptive workers (max 4).
+Cold/warm timings must be measured; savings are not yet established.
+
+Recheck 48297804563: all 40 stock/custom samples passed; the guest emitted
+KW_VM_RESULT=0. Stock VM 48297813317 also emitted KW_VM_RESULT=0.
+Both jobs were incorrectly red because systemd prefixed the sentinel.
+Serial parser now accepts exactly one zero service sentinel. The patched
+engine's 144 MiB WebP peak was 97.9 and 97.4 MiB vs stock 121.2 and
+118.7 MiB in this VM; both passed. These two samples are preliminary,
+not physical device measurements. Keep the strict Wasm gate independent.

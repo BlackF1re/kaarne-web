@@ -25,7 +25,12 @@ for feature in "${disable[@]}"; do features+=("-D$feature=OFF"); done
 for feature in "${enable[@]}"; do features+=("-D$feature=ON"); done
 case "$phase" in configure|build) ;; *) exit 2;; esac
 prefix="/opt/kaarne-web-engine/$version-cortex-a8-$profile"
-mkdir -p /work /out
+mkdir -p /work /out /cache
+export CCACHE_DIR=/cache/ccache CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=2G CCACHE_BASEDIR=/work
+# Include target dependency manifest in the compiler cache key; system header changes invalidate reuse.
+export CCACHE_EXTRAFILES=/opt/sysroot/target-packages.tsv
+ccache -z
+trap 'ccache -s > /out/ccache-stats.txt || true' EXIT
 cd /work
 cp /opt/sysroot/target-packages.tsv /out/
 {
@@ -35,9 +40,14 @@ cp /opt/sysroot/target-packages.tsv /out/
     nproc
     cat /proc/meminfo
 } > /out/toolchain.txt
-curl --fail --location --retry 3 --proto '=https' -o "webkitgtk-$version.tar.xz" "https://webkitgtk.org/releases/webkitgtk-$version.tar.xz"
-printf '%s  %s\n' "$sha" "webkitgtk-$version.tar.xz" | sha256sum -c -
-tar -xf "webkitgtk-$version.tar.xz"
+archive_path="/cache/webkitgtk-$version.tar.xz"
+if ! printf '%s  %s\n' "$sha" "$archive_path" | sha256sum -c --status; then
+    curl --fail --location --retry 3 --proto '=https' -o "$archive_path.tmp" "https://webkitgtk.org/releases/webkitgtk-$version.tar.xz"
+    printf '%s  %s\n' "$sha" "$archive_path.tmp" | sha256sum -c -
+    mv "$archive_path.tmp" "$archive_path"
+fi
+printf '%s  %s\n' "$sha" "$archive_path" | sha256sum -c -
+tar -xf "$archive_path"
 src="/work/webkitgtk-$version"
 python3 /recipe/low-ram.py "$src" | tee /out/low-ram.patch
 # Validate target compiler and linker before configuring a multi-million-line project.
@@ -47,6 +57,7 @@ arm-linux-gnueabihf-readelf -h -A /work/abi | tee /out/abi.txt
 qemu-arm -cpu cortex-a8 -L /opt/sysroot /work/abi
 cmake -S "$src" -B /work/build -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE=/recipe/toolchain.cmake \
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
     -DPORT=GTK -DUSE_GTK4=OFF -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_LIBEXECDIR=libexec \
     -DCMAKE_INSTALL_RPATH="$prefix/lib" -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \

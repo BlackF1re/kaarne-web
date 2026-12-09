@@ -1,7 +1,6 @@
 name: ARMhf system VM
 on:
-  pull_request:
-    paths: ['src/**','tests/smoke.py','tests/memory.py','packaging/**','experiments/arm-vm/**','.github/workflows/arm-vm.yml','Makefile']
+  # Expensive system emulation is explicit; normal runtime CI remains automatic.
   workflow_dispatch:
 permissions:
   contents: read

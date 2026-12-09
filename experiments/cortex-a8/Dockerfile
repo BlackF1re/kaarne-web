@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # Target dependency sysroot. Only package installation uses ARM emulation.
 FROM --platform=linux/arm/v7 debian:trixie AS sysroot
-RUN apt-get update && apt-get install -y --no-install-recommends \
+ARG APT_EPOCH=local
+RUN echo "APT refresh epoch: $APT_EPOCH" && apt-get update && apt-get install -y --no-install-recommends \
     libc6-dev libstdc++-14-dev libgtk-3-dev libglib2.0-dev libcairo2-dev \
     libgcrypt20-dev libsoup-3.0-dev libtasn1-6-dev libharfbuzz-dev libicu-dev \
     libjpeg-dev libepoxy-dev libxml2-dev libxslt1-dev libpng-dev libsqlite3-dev \
@@ -17,9 +18,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN dpkg-query -W > /target-packages.tsv
 
 FROM --platform=linux/amd64 debian:trixie
-RUN apt-get update && apt-get install -y --no-install-recommends \
+ARG APT_EPOCH=local
+RUN echo "APT refresh epoch: $APT_EPOCH" && apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl xz-utils gettext gcc g++ clang-19 lld-19 llvm-19 gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf \
-    binutils-arm-linux-gnueabihf cmake ninja-build pkg-config \
+    binutils-arm-linux-gnueabihf cmake ninja-build pkg-config ccache \
     ruby python3 python3-packaging perl gperf bison flex unifdef \
     libglib2.0-dev-bin libglib2.0-bin wayland-protocols libwayland-bin \
     xdg-dbus-proxy bubblewrap qemu-user file zstd \
