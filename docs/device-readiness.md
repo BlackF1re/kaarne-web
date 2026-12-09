@@ -158,3 +158,21 @@ fixture infrastructure, not hardware figures. Custom VM additionally
 starts the actual GTK browser with the selected library to check the
 public API ABI after feature pruning. Custom build/VM and runtime changes
 remain experimental until their own CI is complete.
+
+## No audio/video on the actual PocketBook
+
+The reader-o2 / reader-os engine now explicitly disables USE_GSTREAMER,
+video/audio elements, WebAudio, WebCodecs, Media Source and media session
+features in addition to earlier capture/RTC exclusions. Reference builds
+retain these features solely for A/B measurement. Audit CMake BOOLs and
+reject a reader library with a direct DT_NEEDED libgst dependency.
+The cortex-a8 browser package permanently masks media flags (including
+legacy sessions, saved site settings, and Full preset) and hides those
+controls; the generic compact profile follows the same policy for CI.
+Keep normal image decoding including animated images, SVG, Canvas 2D,
+and WebGL optional. The cortex-a8 .deb no longer explicitly requests
+GStreamer plugins; Debian stock WebKit may still pull GStreamer via its
+own dependencies. Do not remove system packages blindly. The custom
+no-GStreamer engine is not yet a qualified release package. Smoke tests
+load a page with all legacy content flags enabled to verify media is
+still unavailable. Compare actual binary/dependency sizes and memory.

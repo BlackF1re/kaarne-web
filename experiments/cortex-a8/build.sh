@@ -8,14 +8,17 @@ phase="${2:-build}"
 case "$profile" in o2|reader-o2) opt=-O2;; os|reader-os) opt=-Os;; *) exit 2;; esac
 # Reference and reader use identical compiler/patches; only feature flags differ.
 disable=(ENABLE_GAMEPAD ENABLE_SPEECH_SYNTHESIS ENABLE_WEBDRIVER ENABLE_MINIBROWSER)
-enable=(ENABLE_JIT ENABLE_WEBASSEMBLY ENABLE_WEBGL ENABLE_VIDEO ENABLE_WEB_AUDIO ENABLE_BUBBLEWRAP_SANDBOX USE_MIMALLOC ENABLE_TOUCH_EVENTS ENABLE_CONTENT_EXTENSIONS USE_AVIF USE_JPEGXL USE_WOFF2)
+enable=(ENABLE_JIT ENABLE_WEBASSEMBLY ENABLE_WEBGL ENABLE_BUBBLEWRAP_SANDBOX USE_MIMALLOC ENABLE_TOUCH_EVENTS ENABLE_CONTENT_EXTENSIONS USE_AVIF USE_JPEGXL USE_WOFF2)
 if [[ "$profile" == reader-* ]]; then
     disable+=(ENABLE_PDFJS ENABLE_MEDIA_STREAM ENABLE_MEDIA_RECORDER ENABLE_MEDIA_CAPTURE
         ENABLE_WEB_RTC ENABLE_WEBXR ENABLE_WEBXR_HIT_TEST ENABLE_WEBXR_LAYERS ENABLE_WEBGPU
         ENABLE_ENCRYPTED_MEDIA ENABLE_LEGACY_ENCRYPTED_MEDIA ENABLE_THUNDER
-        ENABLE_REMOTE_INSPECTOR ENABLE_NOTIFICATIONS ENABLE_SPELLCHECK ENABLE_POINTER_LOCK)
+        ENABLE_REMOTE_INSPECTOR ENABLE_NOTIFICATIONS ENABLE_SPELLCHECK ENABLE_POINTER_LOCK
+        ENABLE_VIDEO ENABLE_WEB_AUDIO ENABLE_WEB_CODECS ENABLE_MEDIA_SOURCE ENABLE_MEDIA_SOURCE_IN_WORKERS
+        ENABLE_MEDIA_SESSION ENABLE_MEDIA_CONTROLS_CONTEXT_MENUS ENABLE_MEDIA_TELEMETRY
+        USE_GSTREAMER USE_GSTREAMER_GL USE_GSTREAMER_MPEGTS USE_GSTREAMER_WEBRTC USE_LIBRICE)
 else
-    enable+=(ENABLE_PDFJS)
+    enable+=(ENABLE_PDFJS ENABLE_VIDEO ENABLE_WEB_AUDIO USE_GSTREAMER)
 fi
 features=()
 for feature in "${disable[@]}"; do features+=("-D$feature=OFF"); done
@@ -82,6 +85,12 @@ lib="/work/stage$prefix/lib"
 webkit=$(find "$lib" -type f -name 'libwebkit2gtk-4.1.so.*' -print -quit)
 jsc=$(find "$lib" -type f -name 'libjavascriptcoregtk-4.1.so.*' -print -quit)
 test -n "$webkit" && test -n "$jsc"
+# The reader must not link directly against any GStreamer library.
+if [[ "$profile" == reader-* ]]; then
+    if arm-linux-gnueabihf-readelf -d "$webkit" "$jsc" | grep -Ei 'NEEDED.*libgst'; then
+        echo "Reader unexpectedly links to GStreamer" >&2; exit 1
+    fi
+fi
 {
     for elf in "$webkit" "$jsc"; do
         arm-linux-gnueabihf-readelf -h -A -d "$elf"

@@ -67,6 +67,7 @@ static void restore_session(void){
                 t->content=(guint)g_key_file_get_integer(file,group,"Content",NULL)&(FULL_CONTENT|MOBILE);
                 if(!g_key_file_has_key(file,"Session","ContentVersion",NULL))t->content|=FONTS|THIRD_SCRIPTS|THIRD_FRAMES;
                 if(g_key_file_get_integer(file,"Session","ContentVersion",NULL)<3 && (t->content&JAVASCRIPT))t->content|=SERVICE_WORKERS;
+                t->content=allowed_content(t->content);
                 t->pinned=g_key_file_get_boolean(file,group,"Pinned",NULL);
                 t->content_override=g_key_file_get_boolean(file,group,"Override",NULL);
                 double z=g_key_file_get_double(file,group,"Zoom",NULL);if(z>=0.5 && z<=2.5)t->zoom=z;

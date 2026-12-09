@@ -26,7 +26,13 @@ typedef enum {
 #define FULL_CONTENT (JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|AUTOPLAY|FONTS|THIRD_SCRIPTS|THIRD_FRAMES|TRACKERS|SERVICE_WORKERS|SPECULATION_PREFETCH)
 #define DEFAULT_CONTENT (MOBILE|JAVASCRIPT|IMAGES|MEDIA|WEBGL|WEBAUDIO|WEBRTC|FONTS|THIRD_SCRIPTS|THIRD_FRAMES|SERVICE_WORKERS)
 static guint default_content=DEFAULT_CONTENT;
-static guint recommended_content(void){return very_low_memory && eink?DEFAULT_CONTENT & ~(WEBGL|WEBRTC|WEBAUDIO):DEFAULT_CONTENT;}
+/* The PocketBook has no audio/video output worth supporting. The native
+   Cortex-A8 package is always media-free, even with migrated settings.
+   Compact desktop mode exercises exactly the same policy in CI. */
+#define MEDIA_CONTENT (MEDIA|WEBAUDIO|WEBRTC|AUTOPLAY)
+static gboolean reader_no_media(void){return KAARNE_DEFAULT_EINK || very_low_memory;}
+static guint allowed_content(guint value){return reader_no_media()?value & ~MEDIA_CONTENT:value;}
+static guint recommended_content(void){return allowed_content(very_low_memory && eink?DEFAULT_CONTENT & ~WEBGL:DEFAULT_CONTENT);}
 static char *home_uri;
 static guint search_engine;
 static const char *search_prefixes[]={"https://duckduckgo.com/?q=","https://www.google.com/search?q=","https://www.bing.com/search?q=","https://search.brave.com/search?q="};
@@ -305,6 +311,10 @@ static void apply_resource_features(WebKitSettings *settings,guint content){
         else if(!g_strcmp0(id,"SpeculationRulesPrefetch") || !g_strcmp0(id,"SpeculationRulesPrefetchEnabled") ||
                 !g_strcmp0(id,"LinkPrefetch") || !g_strcmp0(id,"LinkPrefetchEnabled"))
             webkit_settings_set_feature_enabled(settings,feature,!!(content&SPECULATION_PREFETCH));
+        else if(reader_no_media() && (!g_strcmp0(id,"WebCodecsAudio") || !g_strcmp0(id,"WebCodecsAudioEnabled") ||
+                !g_strcmp0(id,"WebCodecsVideo") || !g_strcmp0(id,"WebCodecsVideoEnabled") ||
+                !g_strcmp0(id,"EncryptedMediaAPI") || !g_strcmp0(id,"EncryptedMediaAPIEnabled")))
+            webkit_settings_set_feature_enabled(settings,feature,FALSE);
         else if(very_low_memory && eink && (!g_strcmp0(id,"Notifications") || !g_strcmp0(id,"NotificationsEnabled") ||
                  !g_strcmp0(id,"PDFJSViewer") || !g_strcmp0(id,"PDFJSViewerEnabled")))
             webkit_settings_set_feature_enabled(settings,feature,FALSE);
@@ -312,6 +322,7 @@ static void apply_resource_features(WebKitSettings *settings,guint content){
     webkit_feature_list_unref(list);
 }
 static void apply_content(Tab *t) {
+    t->content=allowed_content(t->content);
     if(!t->view)return;
     WebKitSettings *s=webkit_web_view_get_settings(t->view);
     webkit_settings_set_user_agent(s,NULL);
@@ -898,6 +909,7 @@ static void startup(GApplication *a,gpointer p){
         if(!g_key_file_has_key(records,"Settings","ContentVersion",NULL))default_content|=FONTS|THIRD_SCRIPTS|THIRD_FRAMES;
         if(g_key_file_get_integer(records,"Settings","ContentVersion",NULL)<3 && (default_content&JAVASCRIPT))default_content|=SERVICE_WORKERS;
     }
+    default_content=allowed_content(default_content);
     auto_unload=g_key_file_get_boolean(records,"Settings","AutoUnload",NULL);
     if(g_key_file_has_key(records,"Settings","RestoreSession",NULL))restore_sessions=g_key_file_get_boolean(records,"Settings","RestoreSession",NULL);
     if(low_memory)pressure_timer=g_timeout_add_seconds(5,memory_tick,NULL);

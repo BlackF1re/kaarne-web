@@ -24,6 +24,16 @@ HTML = b"""<!doctype html><meta charset="utf-8">
  const stored = localStorage.getItem('kaarne-test') === 'ok';
  const cookie = document.cookie.includes('kaarne-test=ok');
  const privateFixture = location.pathname === '/js-only/private';
+ if (location.pathname.endsWith('/no-media')) {
+   const audio=document.createElement('audio'),video=document.createElement('video');
+   const plays=(e,types)=>typeof e.canPlayType==='function'&&types.some(t=>!!e.canPlayType(t));
+   if (plays(audio,['audio/mpeg','audio/wav','audio/ogg']) ||
+       plays(video,['video/mp4','video/webm']) ||
+       typeof AudioContext==='function' || typeof OfflineAudioContext==='function' ||
+       (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) ||
+       typeof RTCPeerConnection==='function')
+       throw Error('reader media policy not effective');
+ }
  if (privateFixture && (stored || cookie)) throw Error('regular profile leaked into private tab');
  if (!location.pathname.startsWith('/js-only/')) {
    const wasm = await WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0]));
@@ -295,6 +305,8 @@ def main():
                     run(browser,None,'^New tab$',env,'arm-native-start',False)
                     run(browser,url+'/js-only/first','^KW_RENDER_OK$',env,'arm-js-page',True)
                     run(browser,url+'/js-only/repeat','^KW_PROFILE_OK$',env,'arm-js-profile',True)
+                    env=profile(directory,'arm-no-media','EInk=true\nContentVersion=3\nContent=16383')
+                    run(browser,url+'/js-only/no-media','^KW_RENDER_OK$',dict(env,KAARNE_WEB_MEMORY_PROFILE='compact'),'arm-no-media',True)
                     if mode == 'arm-vm':
                         crash_recovery(browser,url,profile(directory,'arm-crash','EInk=true'))
                         remote_and_private(browser,url,dict(profile(directory,'arm-remote','EInk=true'),KAARNE_WEB_MEMORY_PROFILE='normal'))
@@ -308,6 +320,8 @@ def main():
                     remote_and_private(browser,url,profile(directory,'remote','EInk=true'))
                     compact_lifecycle(browser,url,dict(profile(directory,'compact','EInk=true\nAutoUnload=true'),KAARNE_WEB_MEMORY_PROFILE='compact',KAARNE_WEB_JSC_PROFILE='compact'))
                     pdf_download(browser,url,dict(profile(directory,'pdf','EInk=true'),KAARNE_WEB_MEMORY_PROFILE='compact'))
+                    env=profile(directory,'no-media','EInk=true\nContentVersion=3\nContent=16383')
+                    run(browser,url+'/js-only/no-media','^KW_RENDER_OK$',dict(env,KAARNE_WEB_MEMORY_PROFILE='compact'),'no-media',True)
                 if mode in ('all','eink'):
                     env=profile(directory,'eink','EInk=true\nReduceMotion=true')
                     run(browser,url+'/first','^KW_RENDER_OK$',env,'eink-page',True)

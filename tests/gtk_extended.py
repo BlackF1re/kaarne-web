@@ -71,8 +71,13 @@ PAGES={
       check(typeof Worker==='function'&&typeof indexedDB==='object','storage/worker');
       check(typeof SVGElement==='function','SVG');
       const audio=document.createElement('audio');
-      check(typeof audio.canPlayType==='function','media');
-      check(typeof AudioContext==='function','WebAudio');
+      const reader=location.search.includes('reader=1');
+      if(!reader){
+        check(typeof audio.canPlayType==='function','media');
+        check(typeof AudioContext==='function','WebAudio');
+      }
+      const video=document.createElement('video');
+      const plays=(element,types)=>typeof element.canPlayType==='function'&&types.some(type=>!!element.canPlayType(type));
       check(typeof navigator.serviceWorker==='object','service workers');
       const caps=[];
       for(const [name,present] of [
@@ -81,7 +86,12 @@ PAGES={
         ['notification',typeof Notification==='function'],
         ['webgpu',!!navigator.gpu],
         ['xr',!!navigator.xr],
-        ['drm',typeof navigator.requestMediaKeySystemAccess==='function']
+        ['drm',typeof navigator.requestMediaKeySystemAccess==='function'],
+        ['audio',plays(audio,['audio/mpeg','audio/wav','audio/ogg; codecs=opus'])],
+        ['video',plays(video,['video/mp4','video/webm; codecs=vp8'])],
+        ['webaudio',typeof AudioContext==='function'||typeof OfflineAudioContext==='function'],
+        ['mediasource',typeof MediaSource==='function'],
+        ['webcodecs',typeof VideoDecoder==='function'||typeof AudioDecoder==='function'||typeof VideoEncoder==='function'||typeof AudioEncoder==='function']
       ])caps.push(name+'='+Number(present));
       window.fixtureCaps=caps.join(',');
       if(location.search.includes('reader=1')){

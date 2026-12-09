@@ -275,7 +275,7 @@ static void show_content(gboolean defaults){
     Tab *t=active();
     if(!defaults && !t)return;
     GtkWidget *page=!defaults?g_object_ref(t->page):NULL;
-    guint value=defaults?default_content:t->content;
+    guint value=allowed_content(defaults?default_content:t->content);
     GtkWidget *d=gtk_dialog_new_with_buttons(defaults?"Default website options":"This tab",GTK_WINDOW(win),GTK_DIALOG_MODAL,
         "Cancel",GTK_RESPONSE_CANCEL,defaults?"Save":"Apply / reload",GTK_RESPONSE_ACCEPT,NULL);
     style(d,"kw-dialog");gtk_window_set_default_size(GTK_WINDOW(d),440,560);
@@ -292,8 +292,16 @@ static void show_content(gboolean defaults){
     for(guint i=0;i<G_N_ELEMENTS(names);i++){
         checks[i]=gtk_check_button_new_with_label(names[i]);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]),!!(value&(1u<<i)));
-        gtk_widget_set_size_request(checks[i],-1,64);gtk_box_pack_start(GTK_BOX(box),checks[i],FALSE,FALSE,0);
-        divider(box);
+        if(reader_no_media() && ((1u<<i)&MEDIA_CONTENT)){
+            /* Preserve bit positions for old profiles, omit unavailable controls. */
+            gtk_widget_set_no_show_all(checks[i],TRUE);
+            gtk_widget_set_sensitive(checks[i],FALSE);
+        }else {
+            gtk_widget_set_size_request(checks[i],-1,64);gtk_box_pack_start(GTK_BOX(box),checks[i],FALSE,FALSE,0);
+            divider(box);
+            continue;
+        }
+        gtk_box_pack_start(GTK_BOX(box),checks[i],FALSE,FALSE,0);
     }
     GtkWidget *pin=NULL,*site_save=NULL;
     if(!defaults){
@@ -313,11 +321,13 @@ static void show_content(gboolean defaults){
     int response;
     while((response=gtk_dialog_run(GTK_DIALOG(d)))>=1 && response<=4){
         guint preset=response==1?FULL_CONTENT:response==3?(JAVASCRIPT|IMAGES|THIRD_SCRIPTS|THIRD_FRAMES):response==4?recommended_content():0;
+        preset=allowed_content(preset);
         for(guint i=response==4?0:1;i<G_N_ELEMENTS(names);i++)gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(checks[i]),!!(preset&(1u<<i)));
     }
     if(response==GTK_RESPONSE_ACCEPT){
         guint next=0;
         for(guint i=0;i<G_N_ELEMENTS(names);i++)if(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(checks[i])))next|=1u<<i;
+        next=allowed_content(next);
         if(defaults){default_content=next;g_key_file_set_integer(records,"Settings","Content",(int)next);g_key_file_set_integer(records,"Settings","ContentVersion",3);save_records();}
         else{
             int index=gtk_notebook_page_num(GTK_NOTEBOOK(tabs),page);

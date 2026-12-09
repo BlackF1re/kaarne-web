@@ -182,7 +182,7 @@ def measure(binary,url,profile,width,height,seconds,label,variant,repeat):
                 if not fixture.startswith(prefix):raise RuntimeError(f"Core API fixture mismatch: {fixture}")
                 caps=fixture[len(prefix):].split(',')
                 names={item.split('=')[0] for item in caps}
-                if names!={'rtc','capture','notification','webgpu','xr','drm'}:
+                if names!={'rtc','capture','notification','webgpu','xr','drm','audio','video','webaudio','mediasource','webcodecs'}:
                     raise RuntimeError(f"Incomplete core capability report: {caps}")
                 if 'reader=1' in url and any(not item.endswith('=0') for item in caps):
                     raise RuntimeError(f"Reader still exposes a removed API: {caps}")

@@ -84,6 +84,7 @@ static void apply_site(Tab *t,const char *uri){
         if(!t->private_tab && g_key_file_has_key(records,key,"Content",NULL))
             next=(guint)g_key_file_get_integer(records,key,"Content",NULL)&(FULL_CONTENT|MOBILE);
         if(!t->private_tab && g_key_file_has_key(records,key,"Content",NULL) && g_key_file_get_integer(records,key,"ContentVersion",NULL)<3 && (next&JAVASCRIPT))next|=SERVICE_WORKERS;
+        next=allowed_content(next);
         if(t->content!=next){t->content=next;apply_content(t);}
         if(!t->private_tab && t->view && g_key_file_has_key(records,key,"Zoom",NULL)){
             double z=g_key_file_get_double(records,key,"Zoom",NULL);
