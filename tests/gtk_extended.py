@@ -23,6 +23,7 @@ bench.VARIANTS.update({
     "ram-160":{"JSC_dumpOptions":"1","JSC_forceRAMSize":"167772160"},
     "heap-min":{"JSC_dumpOptions":"1","JSC_largeHeapSize":"8388608","JSC_mediumHeapSize":"2097152","JSC_smallHeapSize":"524288"},
     "ram-min-no-gl":{"JSC_dumpOptions":"1","JSC_forceRAMSize":"167772160","JSC_largeHeapSize":"8388608","JSC_mediumHeapSize":"2097152","JSC_smallHeapSize":"524288","KAARNE_PROBE_NO_GL":"1"},
+    "heap-min-no-gl":{"JSC_dumpOptions":"1","JSC_largeHeapSize":"8388608","JSC_mediumHeapSize":"2097152","JSC_smallHeapSize":"524288","KAARNE_PROBE_NO_GL":"1"},
 })
 
 def png(index):

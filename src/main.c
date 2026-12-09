@@ -918,6 +918,13 @@ int main(int argc,char **argv){
        Never fall back to starting an unscoped local browser. */
     gboolean remote_only=argc>=2 && !strcmp(argv[1],"--remote-only");
     if(remote_only){argv[1]=argv[0];argv++;argc--;}
+    /* Opt-in measured soft heap targets. Never impose a hard JS heap cap.
+       Keep the stock policy until native ARM tests quantify GC latency. */
+    if(!g_strcmp0(g_getenv("KAARNE_WEB_JSC_PROFILE"),"compact")){
+        g_setenv("JSC_largeHeapSize","8388608",FALSE);
+        g_setenv("JSC_mediumHeapSize","2097152",FALSE);
+        g_setenv("JSC_smallHeapSize","524288",FALSE);
+    }
     const char *tune=g_getenv("KAARNE_WEB_RENDER_PROFILE");
     /* Cortex-A8 is single core; avoid parallel software raster/llvmpipe workers.
      * Explicit profile "default" restores engine defaults for A/B comparison. */

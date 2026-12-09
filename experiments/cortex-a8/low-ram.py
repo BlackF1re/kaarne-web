@@ -58,3 +58,45 @@ new=new.replace(timer,"m_updateTimer.startOneShot(kaarneCompositorDelay());")
 p.write_text(new)
 sys.stdout.writelines(difflib.unified_diff(old.splitlines(True),new.splitlines(True),
     fromfile="a/"+str(path),tofile="b/"+str(path)))
+
+
+# Avoid the full-sized intermediate RGBA buffer for a complete, opaque,
+# single-frame WebP. ImageBackingStore pixels are native uint32_t ARGB,
+# i.e. BGRA bytes on little-endian targets. Keep the original path for
+# partial data, alpha, animation, malformed dimensions and other CPUs.
+path=Path("Source/WebCore/platform/image-decoders/webp/WEBPImageDecoder.cpp")
+p=source/path
+old=p.read_text()
+anchor="    WebPDecBuffer decoderBuffer;\n"
+assert old.count(anchor)==1
+new=old.replace(anchor,"""
+#if PLATFORM(GTK) && CPU(LITTLE_ENDIAN)
+    if (isAllDataReceived() && webpFrame.complete && m_frameCount == 1
+        && !(m_formatFlags & ANIMATION_FLAG) && !webpFrame.has_alpha
+        && !webpFrame.x_offset && !webpFrame.y_offset
+        && webpFrame.width > 0 && webpFrame.height > 0
+        && webpFrame.width == size().width() && webpFrame.height == size().height()) {
+        auto pixels = buffer.backingStore()->pixelsStartingAt(0, 0);
+        auto stride = static_cast<size_t>(webpFrame.width) * sizeof(uint32_t);
+        // ImageBackingStore already validated the dimensions and allocated
+        // the pixels. Check the exact destination extent before calling libwebp.
+        if (pixels.size() == static_cast<size_t>(webpFrame.width) * webpFrame.height) {
+            WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+            auto* bytes = reinterpret_cast<uint8_t*>(pixels.data());
+            auto* decoded = WebPDecodeBGRAInto(dataBytes, dataSize, bytes,
+                pixels.size_bytes(), static_cast<int>(stride));
+            WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
+            if (!decoded) {
+                setFailed();
+                return;
+            }
+            buffer.setDecodingStatus(DecodingStatus::Complete);
+            return;
+        }
+    }
+#endif
+
+"""+anchor,1)
+p.write_text(new)
+sys.stdout.writelines(difflib.unified_diff(old.splitlines(True),new.splitlines(True),
+    fromfile="a/"+str(path),tofile="b/"+str(path)))

@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         suite: [trixie, sid]
-        variant: [baseline, ram-160, heap-min, ram-min-no-gl, no-webgl]
+        variant: [baseline, heap-min, heap-min-no-gl, no-webgl]
     steps:
       - uses: actions/checkout@v4
       - name: Permit nested sandbox namespaces for trusted fixtures

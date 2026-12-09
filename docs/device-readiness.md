@@ -45,3 +45,24 @@ pending paint scheduling, not JS or the physical E Ink driver. Actual
 frame pacing and visual correctness remain unverified. The JSC experiment
 now compares forceRAMSize and minimum heap targets; do not enable them
 without results. No claim of a decoder port or restored ARMv7 JIT.
+
+## 360-fixture follow-up
+
+CI 48259381211: at 144 MiB (two suites, two repeats, nine fixtures),
+baseline 24/36, forced RAM size 24/36, heap-min 28/36, no-WebGL 28/36,
+combined 32/36. At 160 MiB all 180 samples passed. JS peak at 160 MiB
+trixie 147.6 -> 134.3 MiB and sid 146.9 -> 133.9 with heap-min; all
+four JS failures at 144 MiB eliminated. The combined variant's only
+remaining failures were large WebP. forceRAMSize alone does not help;
+next compare heap-min-no-gl without forceRAMSize. The browser exposes
+KAARNE_WEB_JSC_PROFILE=compact for explicit tests; no hard heap cap.
+
+The custom engine recipe now has a narrow opaque static WebP fast path:
+libwebp decodes complete full-canvas frames directly into existing
+little-endian ARGB backing pixels (BGRA bytes). This eliminates the
+second RGBA output buffer, theoretically 24 MiB at 3072x2048. Alpha,
+animation and partial input retain the original path. This is a source
+patch, not a verified saving; require build and decoder correctness.
+Standalone ARMhf JS passed, Wasm failed. User-mode QEMU bubblewrap
+namespace creation failed before rendering; full-system VM is the
+appropriate software gate. Do not disable sandbox to make CI green.
