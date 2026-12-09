@@ -18,7 +18,7 @@ MARKER=b"""<script>
  try {
     if(window.fixtureReady)await window.fixtureReady;
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-    document.title=window.fixtureOK===true?'KW_PRODUCT_OK':'KW_PRODUCT_FAIL: '+(window.fixtureError||'fixture assertion');
+    document.title=window.fixtureOK===true?'KW_PRODUCT_OK'+(window.fixtureNotes?': '+window.fixtureNotes:''):'KW_PRODUCT_FAIL: '+(window.fixtureError||'fixture assertion');
  }catch(e){document.title='KW_PRODUCT_FAIL: '+e.message;console.error(e);}
 })();
 </script>"""
@@ -61,7 +61,7 @@ def main():
             try:
                 smoke.run(str(Path(args.browser).resolve()),
                           f"http://127.0.0.1:{server.server_port}{args.fixture}",
-                          "^KW_PRODUCT_OK$",env,"product:"+args.fixture,True)
+                          "^KW_PRODUCT_OK(: MSE (exposed|absent))?$",env,"product:"+args.fixture,True)
             except Exception as exc:
                 error=str(exc)
             finally:

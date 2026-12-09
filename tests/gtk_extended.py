@@ -113,7 +113,12 @@ PAGES={
         webcodecs:typeof VideoDecoder==='function'||typeof AudioDecoder==='function'||typeof VideoEncoder==='function'||typeof AudioEncoder==='function'
       };
       window.fixtureCaps=Object.entries(caps).map(([k,v])=>k+'='+Number(v)).join(',');
-      const bad=Object.keys(caps).filter(k=>caps[k]);
+      // Stock engine: verify runtime restrictions, report residual MSE.
+      // Reader engine: no media API may be present (separate strict VM gate).
+      const strict=location.search.includes('reader=1');
+      window.fixtureNotes=caps.mediasource?'MSE exposed':'MSE absent';
+      const bad=Object.keys(caps).filter(k=>caps[k]&&(strict||k!=='mediasource'));
+      if(typeof audio.play==='function'||typeof video.play==='function')bad.push('playback-method');
       if(bad.length)throw Error('media-enabled-'+bad.join('-'));
       // Images and canvas must remain usable on the media-free device.
       if(!document.createElement('canvas').getContext('2d'))throw Error('canvas-disabled');

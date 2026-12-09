@@ -108,6 +108,7 @@ static void msg(const char *s) {
 static void update_count(void);
 static void show_tabs(void);
 static void show_menu(void);
+static void set_glyph(GtkWidget *w,const char *key);
 static void show_settings(void);
 static void set_eink(gboolean enabled);
 static void set_motion(gboolean enabled);
@@ -223,8 +224,7 @@ static void refresh(Tab *t,gboolean force) {
             gboolean loading=t->view && webkit_web_view_is_loading(t->view);
             const char *icon=loading?"stop":"reload";
             if(g_strcmp0(g_object_get_data(G_OBJECT(image),"kw-icon"),icon)){
-                g_object_set_data(G_OBJECT(image),"kw-icon",(gpointer)icon);
-                gtk_widget_queue_draw(image);
+                set_glyph(image,icon);
                 gtk_widget_set_tooltip_text(reload_button,loading?"Stop loading":"Reload");
             }
         }
@@ -329,6 +329,8 @@ static void disable_reader_media(WebKitSettings *s){
     webkit_settings_set_enable_webrtc(s,FALSE);
     g_object_set(s,"enable-media-stream",FALSE,"enable-mediasource",FALSE,
         "enable-media-capabilities",FALSE,"enable-encrypted-media",FALSE,NULL);
+    /* Stock WebKit 2.54 may expose MSE even when its preference is false.
+       No JS shims: the reader build removes MSE at compile time. */
 }
 static void apply_content(Tab *t) {
     t->content=allowed_content(t->content);
@@ -987,6 +989,7 @@ int main(int argc,char **argv){
     if(argc==2 && !strcmp(argv[1],"--version")){if(!engine_load())return 1;g_print("Kaarne Web 0.1.0 (WebKit %u.%u.%u)\n",webkit_get_major_version(),webkit_get_minor_version(),webkit_get_micro_version());return 0;}
     if(geteuid()==0){g_printerr("Run as the desktop user, not root.\n");return 1;}
     umask(077);
+    if(argc==2 && !strcmp(argv[1],"--check-icons"))return check_icons();
     /* Desktop integration can forward URLs to an already scoped instance.
        Never fall back to starting an unscoped local browser. */
     gboolean remote_only=argc>=2 && !strcmp(argv[1],"--remote-only");

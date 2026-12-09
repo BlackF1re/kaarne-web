@@ -7,6 +7,7 @@ typedef struct {
 /* Intentionally small built-in rules, not a comprehensive adblock list.
  * Full mode enables these resources. Compile once, apply before loading. */
 static Filter filters[]={
+    {MEDIA,"media-v1","[{\"trigger\":{\"url-filter\":\".*\",\"resource-type\":[\"media\"]},\"action\":{\"type\":\"block\"}}]",NULL},
     {FONTS,"fonts-v1","[{\"trigger\":{\"url-filter\":\".*\",\"resource-type\":[\"font\"]},\"action\":{\"type\":\"block\"}}]",NULL},
     {THIRD_SCRIPTS,"third-scripts-v1","[{\"trigger\":{\"url-filter\":\".*\",\"resource-type\":[\"script\"],\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}]",NULL},
     {THIRD_FRAMES,"third-frames-v1","[{\"trigger\":{\"url-filter\":\".*\",\"resource-type\":[\"child-document\"],\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}]",NULL},

@@ -75,7 +75,7 @@ jobs:
       - name: Install native test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-1-dev xvfb xauth xdotool dbus-daemon bubblewrap apparmor
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-1-dev xvfb xauth xdotool dbus-daemon bubblewrap apparmor adwaita-icon-theme
       - name: Allow bubblewrap user namespaces on the disposable CI runner
         run: |
           if ! bwrap --unshare-user --uid 0 --gid 0 --ro-bind / / /bin/true; then
@@ -87,6 +87,7 @@ jobs:
         run: |
           python3 -m py_compile tests/smoke.py tests/memory.py
           make test
+          xvfb-run -a build/generic/kaarne-web --check-icons
           mkdir -p runtime-results
           set -o pipefail
           dbus-run-session -- xvfb-run -a -s '-screen 0 758x1024x${{ matrix.depth }}' python3 tests/smoke.py build/generic/kaarne-web '${{ matrix.mode }}' | tee runtime-results/smoke.jsonl

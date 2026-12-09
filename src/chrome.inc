@@ -3,51 +3,50 @@
 static void style(GtkWidget *w,const char *name){
     gtk_style_context_add_class(gtk_widget_get_style_context(w),name);
 }
-static gboolean icon_draw(GtkWidget *w,cairo_t *cr,gpointer data){
-    (void)data;
-    const char *name=g_object_get_data(G_OBJECT(w),"kw-icon");
-    if(!name)return FALSE;
-    GdkRGBA color;
-    gtk_style_context_get_color(gtk_widget_get_style_context(w),gtk_widget_get_state_flags(w),&color);
-    gdk_cairo_set_source_rgba(cr,&color);
-    cairo_translate(cr,(gtk_widget_get_allocated_width(w)-32)/2.0,(gtk_widget_get_allocated_height(w)-32)/2.0);
-    cairo_scale(cr,32.0/24.0,32.0/24.0);
-    cairo_set_line_width(cr,1.7);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
-#define M(x,y) cairo_move_to(cr,x,y)
-#define L(x,y) cairo_line_to(cr,x,y)
-#define R(x,y,w,h) cairo_rectangle(cr,x,y,w,h)
-    if(!strcmp(name,"back")||!strcmp(name,"forward")){
-        if(!strcmp(name,"forward")){cairo_translate(cr,24,0);cairo_scale(cr,-1,1);}
-        M(19,12);L(5,12);M(12,5);L(5,12);L(12,19);
-    }else if(!strcmp(name,"home")){
-        M(3,11);L(12,3);L(21,11);M(5,10);L(5,21);L(10,21);L(10,15);L(14,15);L(14,21);L(19,21);L(19,10);
-    }else if(!strcmp(name,"reload")){
-        cairo_arc(cr,12,12,8,-.65,4.9);M(20,4);L(20,10);L(14,10);
-    }else if(!strcmp(name,"stop")){R(6,6,12,12);}
-    else if(!strcmp(name,"menu")){for(int y=5;y<=19;y+=7){M(5,y);L(19,y);}}
-    else if(!strcmp(name,"tabs")){R(4,4,13,13);M(9,20);L(20,20);L(20,9);}
-    else if(!strcmp(name,"new")){M(12,4);L(12,20);M(4,12);L(20,12);}
-    else if(!strcmp(name,"close")){M(6,6);L(18,18);M(18,6);L(6,18);}
-    else if(!strcmp(name,"bookmark")){M(6,4);L(18,4);L(18,21);L(12,17);L(6,21);cairo_close_path(cr);}
-    else if(!strcmp(name,"history")){cairo_arc(cr,12,12,9,0,6.283);M(12,7);L(12,12);L(16,14);}
-    else if(!strcmp(name,"find")){cairo_arc(cr,10,10,6,0,6.283);M(15,15);L(21,21);}
-    else if(!strcmp(name,"settings")){
-        for(int i=0;i<3;i++){int y=5+7*i;int x=i==1?15:9;M(3,y);L(x-2,y);M(x+2,y);L(21,y);M(x,y-3);L(x,y+3);}
-    }else if(!strcmp(name,"up")||!strcmp(name,"down")){
-        if(!strcmp(name,"down")){cairo_translate(cr,0,24);cairo_scale(cr,1,-1);}
-        M(5,14);L(12,7);L(19,14);
-    }else if(!strcmp(name,"go")){M(5,12);L(19,12);M(12,5);L(19,12);L(12,19);}
-    cairo_stroke(cr);
-#undef M
-#undef L
-#undef R
-    return FALSE;
+/* Standard Freedesktop/Adwaita symbolic icons, not custom Cairo art.
+ * GTK handles theme, disabled state, contrast and HiDPI rendering. */
+static const struct { const char *key,*name; } action_icons[]={
+    {"back","go-previous-symbolic"},{"forward","go-next-symbolic"},
+    {"home","go-home-symbolic"},{"reload","view-refresh-symbolic"},
+    {"stop","process-stop-symbolic"},{"menu","open-menu-symbolic"},
+    {"tabs","view-paged-symbolic"},{"new","list-add-symbolic"},
+    {"close","window-close-symbolic"},{"bookmark","user-bookmarks-symbolic"},
+    {"history","document-open-recent-symbolic"},{"find","edit-find-symbolic"},
+    {"settings","preferences-system-symbolic"},{"up","go-up-symbolic"},
+    {"down","go-down-symbolic"},{"downloads","folder-download-symbolic"},
+    {"save","document-save-symbolic"},{"reader","text-x-generic-symbolic"},
+    {"fullscreen","view-fullscreen-symbolic"},{"security","changes-prevent-symbolic"},
+    {"password","dialog-password-symbolic"}
+};
+static const char *action_icon(const char *key){
+    for(guint i=0;i<G_N_ELEMENTS(action_icons);i++)
+        if(!strcmp(key,action_icons[i].key))return action_icons[i].name;
+    return "image-missing-symbolic";
 }
-static GtkWidget *glyph(const char *name){
-    GtkWidget *w=gtk_drawing_area_new();
+static void set_glyph(GtkWidget *w,const char *key){
+    gtk_image_set_from_icon_name(GTK_IMAGE(w),action_icon(key),GTK_ICON_SIZE_DND);
+    gtk_image_set_pixel_size(GTK_IMAGE(w),32);
+    g_object_set_data(G_OBJECT(w),"kw-icon",(gpointer)key);
+}
+static GtkWidget *glyph(const char *key){
+    GtkWidget *w=gtk_image_new();
     gtk_widget_set_size_request(w,32,32);
-    g_object_set_data(G_OBJECT(w),"kw-icon",(gpointer)name);
-    g_signal_connect(w,"draw",G_CALLBACK(icon_draw),NULL);return w;
+    set_glyph(w,key);return w;
+}
+static int check_icons(void){
+    if(!gtk_init_check(NULL,NULL))return 2;
+    GtkIconTheme *theme=gtk_icon_theme_new();
+    gtk_icon_theme_set_custom_theme(theme,"Adwaita");
+    int result=0;
+    for(guint i=0;i<G_N_ELEMENTS(action_icons);i++){
+        GError *error=NULL;
+        GdkPixbuf *icon=gtk_icon_theme_load_icon(theme,action_icons[i].name,32,GTK_ICON_LOOKUP_FORCE_SIZE,&error);
+        if(!icon){g_printerr("Missing Adwaita icon %s: %s\n",action_icons[i].name,error?error->message:"not found");g_clear_error(&error);result=1;}
+        else g_object_unref(icon);
+    }
+    g_object_unref(theme);
+    if(!result)g_print("Adwaita symbolic icons: PASS\n");
+    return result;
 }
 static GtkWidget *tool(const char *icon,const char *label,const char *cmd){
     GtkWidget *b=gtk_button_new();style(b,"kw-tool");
@@ -140,14 +139,14 @@ static void show_menu(void){
     panel_row(body,"up","Page up","page-up");divider(body);
     panel_row(body,"down","Page down","page-down");divider(body);
     panel_row(body,"settings","Page options","content");divider(body);
-    panel_row(body,"history","Downloads","downloads");divider(body);
+    panel_row(body,"downloads","Downloads","downloads");divider(body);
     panel_row(body,"history","Recently closed","reopen");divider(body);
-    panel_row(body,"settings","Connection and permissions","site-info");divider(body);
-    panel_row(body,"settings","Save page","save-page");divider(body);
-    panel_row(body,"bookmark","Read as text / unload","reader");divider(body);
+    panel_row(body,"security","Connection and permissions","site-info");divider(body);
+    panel_row(body,"save","Save page","save-page");divider(body);
+    panel_row(body,"reader","Read as text / unload","reader");divider(body);
     panel_row(body,"close","Unload current page","suspend");divider(body);
-    panel_row(body,"settings","Saved login","passwords");divider(body);
-    panel_row(body,"settings","Fullscreen","fullscreen");divider(body);
+    panel_row(body,"password","Saved login","passwords");divider(body);
+    panel_row(body,"fullscreen","Fullscreen","fullscreen");divider(body);
     panel_row(body,"settings","Settings","settings");
     gtk_widget_show_all(menu_popover);gtk_popover_popup(GTK_POPOVER(menu_popover));
 }
@@ -356,7 +355,7 @@ static void chrome_css(void){
       ".kw-tool,.kw-row{background-image:none;background-color:#fff;color:#222;border:0;box-shadow:none;border-radius:8px;padding:0;}"
       ".kw-tool:hover,.kw-row:hover{background-color:#fff;color:#222;}"
       ".kw-tool:active,.kw-row:active,.kw-selected{background-color:#eee;color:#000;}"
-      ".kw-tool:disabled,.kw-tool:disabled drawingarea{color:#999;}"
+      ".kw-tool:disabled,.kw-tool:disabled image{color:#999;}"
       ".kw-tool:focus,.kw-row:focus,.kw-control:focus,.kw-address:focus{outline:3px solid #222;outline-offset:-3px;}"
       ".kw-address{font:20px Sans;background-image:none;background-color:#fff;color:#222;border:2px solid #ccc;border-radius:16px;box-shadow:none;padding:0 12px;}"
       ".kw-address selection{background-color:#222;color:#fff;}"

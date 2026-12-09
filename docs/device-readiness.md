@@ -197,3 +197,16 @@ passed ordinary JS, failed Wasm, and produced a lab-only archive; guest
 boot failed before any test (missing /dev/vda). Force virtio_mmio,
 virtio_blk and ext4 into initramfs, verify module inclusion or built-in
 configuration, and reboot on initramfs panic instead of sitting at a shell.
+
+CI 48293342089 confirms stock WebKit 2.54.3 still exposes MediaSource
+in spite of its disabled preference; no other tested media API was
+present. Stock runtime gate now tests actual HTML media methods, codecs,
+WebAudio, WebRTC, capture and WebCodecs and reports the MSE residual
+explicitly in the window title/log. A separate strict gate in the custom
+reader VM still requires MediaSource absent; the stock engine cannot
+qualify as the no-GStreamer release. A WebKit resource filter additionally
+blocks media resource loads when MEDIA is off. No JS API spoofing.
+The GTK shell now uses standard Adwaita symbolic action icons at 32 px
+with 64 px touch targets. Debian package depends on adwaita-icon-theme.
+--check-icons validates all action icon names in Adwaita on CI's X server.
+The application branding icon is unchanged. No relaxation of OOM gates.

@@ -31,8 +31,10 @@ HTML = b"""<!doctype html><meta charset="utf-8">
        plays(video,['video/mp4','video/webm']) ||
        typeof AudioContext==='function' || typeof OfflineAudioContext==='function' ||
        (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) ||
-       typeof RTCPeerConnection==='function' || typeof MediaSource==='function' ||
-       typeof VideoDecoder==='function' || typeof AudioDecoder==='function')
+       typeof RTCPeerConnection==='function' ||
+       typeof audio.play==='function' || typeof video.play==='function' ||
+       typeof VideoDecoder==='function' || typeof AudioDecoder==='function' ||
+       (location.search.includes('reader=1') && typeof MediaSource==='function'))
        throw Error('reader media policy not effective');
  }
  if (privateFixture && (stored || cookie)) throw Error('regular profile leaked into private tab');
@@ -43,6 +45,9 @@ HTML = b"""<!doctype html><meta charset="utf-8">
  if (repeat && (!stored || !cookie)) throw Error('profile did not persist');
  localStorage.setItem('kaarne-test','ok');
  document.cookie='kaarne-test=ok; Max-Age=3600; Path=/; SameSite=Lax';
+ if(location.pathname.endsWith('/no-media')){
+   document.title='KW_RENDER_OK: MSE '+(typeof MediaSource==='function'?'exposed':'absent');return;
+ }
  document.title = privateFixture ? 'KW_PRIVATE_OK' : repeat ? 'KW_PROFILE_OK' : location.pathname.endsWith('/second') ? 'KW_SECOND_OK' : 'KW_RENDER_OK';
 })().catch(e => { document.title='KW_FAIL: '+e.message; document.body.textContent=e.message; });
 </script>"""
@@ -94,6 +99,8 @@ def run(browser,url,title,env,label,expect_web,restore=False):
     proc=subprocess.Popen([browser]+([url] if url else []),env=env)
     try:
         wid=find_window(proc,title)
+        if 'no-media' in label:
+            print('Media capability: '+subprocess.check_output(['xdotool','getwindowname',wid],text=True).strip(),flush=True)
         time.sleep(2)
         result=sample(proc.pid,label,5)
         if not result['complete']:
@@ -311,7 +318,8 @@ def main():
                     run(browser,url+'/js-only/first','^KW_RENDER_OK$',env,'arm-js-page',True)
                     run(browser,url+'/js-only/repeat','^KW_PROFILE_OK$',env,'arm-js-profile',True)
                     env=profile(directory,'arm-no-media','EInk=true\nContentVersion=3\nContent=16383')
-                    run(browser,url+'/js-only/no-media','^KW_RENDER_OK$',dict(env,KAARNE_WEB_MEMORY_PROFILE='compact'),'arm-no-media',True)
+                    strict=os.environ.get('KAARNE_EXPECT_READER')=='1'
+                    run(browser,url+'/js-only/no-media'+('?reader=1' if strict else ''),'^KW_RENDER_OK: MSE '+('absent$' if strict else '(exposed|absent)$'),dict(env,KAARNE_WEB_MEMORY_PROFILE='compact'),'arm-no-media',True)
                     if mode == 'arm-vm':
                         crash_recovery(browser,url,profile(directory,'arm-crash','EInk=true'))
                         remote_and_private(browser,url,dict(profile(directory,'arm-remote','EInk=true'),KAARNE_WEB_MEMORY_PROFILE='normal'))
@@ -326,7 +334,7 @@ def main():
                     compact_lifecycle(browser,url,dict(profile(directory,'compact','EInk=true\nAutoUnload=true'),KAARNE_WEB_MEMORY_PROFILE='compact',KAARNE_WEB_JSC_PROFILE='compact'))
                     pdf_download(browser,url,dict(profile(directory,'pdf','EInk=true'),KAARNE_WEB_MEMORY_PROFILE='compact'))
                     env=profile(directory,'no-media','EInk=true\nContentVersion=3\nContent=16383')
-                    run(browser,url+'/js-only/no-media','^KW_RENDER_OK$',dict(env,KAARNE_WEB_MEMORY_PROFILE='compact'),'no-media',True)
+                    run(browser,url+'/js-only/no-media','^KW_RENDER_OK: MSE (exposed|absent)$',dict(env,KAARNE_WEB_MEMORY_PROFILE='compact'),'no-media',True)
                 if mode in ('all','eink'):
                     env=profile(directory,'eink','EInk=true\nReduceMotion=true')
                     run(browser,url+'/first','^KW_RENDER_OK$',env,'eink-page',True)

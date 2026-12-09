@@ -40,7 +40,7 @@ Architecture: $arch
 Maintainer: Kaarne Web contributors
 Section: web
 Priority: optional
-Depends: $deps, libwebkit2gtk-4.1-0 (>= 2.52), ca-certificates, bubblewrap$media_deps
+Depends: $deps, libwebkit2gtk-4.1-0 (>= 2.52), ca-certificates, bubblewrap, adwaita-icon-theme$media_deps
 Suggests: ${media_suggest}gnome-keyring
 Description: Lightweight native Linux web browser
  Native GTK3 shell using WebKitGTK with optional E Ink mode.
