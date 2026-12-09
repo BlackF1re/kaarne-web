@@ -75,3 +75,12 @@ has no NIC and only runs local fixtures. Standalone Wasm remains a
 separate failing gate. The compact heap profile is used in this VM.
 Older queued CI is cancelled by workflow/ref concurrency to avoid
 retesting obsolete commits and starving the current candidate.
+
+Direct WebP BGRA equivalence regression: tests/webp_direct.c compares
+lossy/lossless 1x1, 37x19 and 3072x2048 source pixels plus guard bytes.
+All six passed locally with libwebp 1.5.0 on amd64; ARM system VM also
+runs the test. This proves the API byte ordering, not the integrated
+WebKit change. A JS-passing custom build with failed Wasm now emits
+only LAB-ONLY-no-wasm-* archive and returns failure. Explicit --js-only
+local decoder/JS fixtures can test it independently without weakening
+the normal Wasm gate. No lab artifact is a release package.

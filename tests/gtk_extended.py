@@ -104,13 +104,14 @@ LARGE_FORMATS={"/large-jpeg":("jpg","image/jpeg"),"/large-webp":("webp","image/w
 
 class Server(bench.Server):
     def do_GET(self):
+        html=bench.JS_ONLY_HTML if getattr(self.server,'js_only',False) else bench.HTML
         if self.path in LARGE_FORMATS:
-            data=bench.HTML+LARGE_PAGE;mime='text/html; charset=utf-8'
+            data=html+LARGE_PAGE;mime='text/html; charset=utf-8'
         elif self.path.endswith('/asset') and self.path[:-6] in LARGE_FORMATS:
             ext,mime=LARGE_FORMATS[self.path[:-6]]
             data=(Path(os.environ.get('KAARNE_IMAGE_FIXTURES','/opt/kaarne-images'))/('large.'+ext)).read_bytes()
         elif self.path in PAGES:
-            data=bench.HTML+PAGES[self.path];mime="text/html; charset=utf-8"
+            data=html+PAGES[self.path];mime="text/html; charset=utf-8"
         elif self.path.startswith("/image-") and self.path.endswith(".png"):
             try:data=IMAGES[int(self.path[7:-4])];mime="image/png"
             except (ValueError,IndexError):self.send_error(404);return
@@ -124,10 +125,14 @@ def main():
     p.add_argument("--repeat",type=int,default=2)
     p.add_argument("--fixture",choices=("/","/heavy","/images","/js","/media","/features",*LARGE_FORMATS))
     p.add_argument("--repeat-index",type=int,default=1)
+    p.add_argument("--js-only",action="store_true",help="diagnostic decoder/JS fixtures only, not full compatibility")
     args=p.parse_args()
     if os.geteuid()==0 or args.repeat<1 or args.repeat_index<1:p.error("regular user and positive repeat required")
+    if args.js_only and args.fixture not in LARGE_FORMATS and args.fixture not in ('/images','/js'):
+        p.error('--js-only requires an explicit decoder or JS fixture')
     failures=0
     with http.server.ThreadingHTTPServer(("127.0.0.1",0),Server) as server:
+        server.js_only=args.js_only
         t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
         try:
             for path in ((args.fixture,) if args.fixture else ("/","/heavy","/images","/js","/media","/features")):

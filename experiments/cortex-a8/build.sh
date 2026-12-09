@@ -86,10 +86,19 @@ set -e
 # Diagnostic results are uploaded even on failure. Never publish a
 # release candidate with a missing capability.
 test "$(cat /out/jsc-js.exit)" = 0
-test "$(cat /out/jsc-wasm.exit)" = 0
+wasm_ok=$(cat /out/jsc-wasm.exit)
+# Preserve a clearly named isolated laboratory artifact so independent
+# decoder/renderer tests can proceed even when the Wasm release gate fails.
+# The job itself remains failed and the normal release archive is absent.
+archive="webkitgtk-$version-cortex-a8-$profile"
+if [ "$wasm_ok" != 0 ]; then
+    archive="LAB-ONLY-no-wasm-$archive"
+    printf '%s\n' "Not qualified for public browsing: missing WebAssembly" > /out/LAB-ONLY.txt
+fi
 # Isolated prefix, never replace Debian libraries. Includes sources/licenses notice below.
 install -d "/work/stage$prefix/share/kaarne-engine"
 cp /out/target-packages.tsv /out/CMakeCache.txt /out/engine-elf.txt "/work/stage$prefix/share/kaarne-engine/"
 printf 'Upstream source: https://webkitgtk.org/releases/webkitgtk-%s.tar.xz\nSHA256: %s\n' "$version" "$sha" > "/work/stage$prefix/share/kaarne-engine/SOURCE"
-tar --numeric-owner --owner=0 --group=0 -C /work/stage -cf - "opt/kaarne-web-engine/$version-cortex-a8-$profile" | zstd -T2 -5 -o "/out/webkitgtk-$version-cortex-a8-$profile.tar.zst"
+tar --numeric-owner --owner=0 --group=0 -C /work/stage -cf - "opt/kaarne-web-engine/$version-cortex-a8-$profile" | zstd -T2 -5 -o "/out/$archive.tar.zst"
 (cd /out && sha256sum *.tar.zst > SHA256SUMS)
+test "$wasm_ok" = 0

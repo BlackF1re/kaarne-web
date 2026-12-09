@@ -26,6 +26,11 @@ c.fillStyle='#222';c.fillRect(0,0,128,128);
 window.fixtureOK=(c.getImageData(10,10,1,1).data[0]===34 &&
   new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0]))) instanceof WebAssembly.Instance);
 </script>"""
+# Only explicitly selected isolated diagnostic fixtures may omit Wasm.
+# The default full-web compatibility gate never changes.
+JS_ONLY_HTML=HTML.replace(
+    b" &&\n  new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0]))) instanceof WebAssembly.Instance",
+    b"")
 class Server(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path=="/fixture-data":
@@ -115,6 +120,11 @@ VARIANTS={
 def cgroup_state():
     # Docker's cgroup namespace presents the job's cgroup at this root.
     root=Path('/sys/fs/cgroup')
+    try:
+        member=next(line[3:] for line in Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::/'))
+        candidate=root/member.lstrip('/')
+        if candidate.is_dir():root=candidate
+    except (OSError,StopIteration):pass
     result={}
     for name in ('memory.current','memory.peak','memory.max','memory.swap.current','memory.swap.max',
                  'memory.events','memory.stat','memory.pressure','cpu.stat','cpu.max','cpu.pressure'):

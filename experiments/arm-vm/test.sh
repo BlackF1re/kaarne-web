@@ -14,6 +14,7 @@ uname -a
 dpkg --print-architecture
 dpkg-query -W libwebkit2gtk-4.1-0
 ip link set lo up
+/usr/local/bin/kw-webp-direct
 install -d -m700 -o tester -g tester /run/kw-runtime
 # Prove the guest kernel can create the required sandbox namespace.
 runuser -u tester -- bwrap --unshare-user --uid 0 --gid 0 --ro-bind / / /bin/true
