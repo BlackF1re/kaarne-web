@@ -66,3 +66,12 @@ patch, not a verified saving; require build and decoder correctness.
 Standalone ARMhf JS passed, Wasm failed. User-mode QEMU bubblewrap
 namespace creation failed before rendering; full-system VM is the
 appropriate software gate. Do not disable sandbox to make CI green.
+
+ARM system VM workflow builds a real Debian armhf guest with its own
+Linux kernel and boot-time test service. QEMU virt/Cortex-A15 is not
+Cortex-A8 or the reader; it qualifies ARMhf ABI, X11 RGB565, sandbox
+namespaces and UI behavior without claiming hardware timings. The guest
+has no NIC and only runs local fixtures. Standalone Wasm remains a
+separate failing gate. The compact heap profile is used in this VM.
+Older queued CI is cancelled by workflow/ref concurrency to avoid
+retesting obsolete commits and starving the current candidate.

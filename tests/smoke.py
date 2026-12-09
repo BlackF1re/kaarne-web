@@ -213,11 +213,14 @@ def main():
             thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
             url=f'http://127.0.0.1:{server.server_port}'
             try:
-                if mode == 'arm-js':
+                if mode in ('arm-js','arm-vm'):
                     env=profile(directory,'arm-js','EInk=true\nReduceMotion=true')
                     run(browser,None,'^New tab$',env,'arm-native-start',False)
                     run(browser,url+'/js-only/first','^KW_RENDER_OK$',env,'arm-js-page',True)
                     run(browser,url+'/js-only/repeat','^KW_PROFILE_OK$',env,'arm-js-profile',True)
+                    if mode == 'arm-vm':
+                        crash_recovery(browser,url,profile(directory,'arm-crash','EInk=true'))
+                        remote_and_private(browser,url,dict(profile(directory,'arm-remote','EInk=true'),KAARNE_WEB_MEMORY_PROFILE='normal'))
                 if mode in ('all','desktop'):
                     env=profile(directory,'desktop')
                     run(browser,None,'^New tab$',env,'native-start',False)
