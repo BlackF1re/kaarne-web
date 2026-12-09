@@ -99,6 +99,26 @@ PAGES={
       }
     })().catch(e=>{console.error(e);window.fixtureOK=false});
     </script>""",
+    "/no-media":b"""<script>
+    window.fixtureReady=(async()=>{
+      const audio=document.createElement('audio'),video=document.createElement('video');
+      const plays=(e,types)=>typeof e.canPlayType==='function'&&types.some(t=>!!e.canPlayType(t));
+      const caps={
+        audio:plays(audio,['audio/mpeg','audio/wav','audio/ogg; codecs=opus']),
+        video:plays(video,['video/mp4','video/webm; codecs=vp8']),
+        webaudio:typeof AudioContext==='function'||typeof OfflineAudioContext==='function',
+        rtc:typeof RTCPeerConnection==='function',
+        capture:!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia),
+        mediasource:typeof MediaSource==='function',
+        webcodecs:typeof VideoDecoder==='function'||typeof AudioDecoder==='function'||typeof VideoEncoder==='function'||typeof AudioEncoder==='function'
+      };
+      window.fixtureCaps=Object.entries(caps).map(([k,v])=>k+'='+Number(v)).join(',');
+      const bad=Object.keys(caps).filter(k=>caps[k]);
+      if(bad.length)throw Error('media-enabled-'+bad.join('-'));
+      // Images and canvas must remain usable on the media-free device.
+      if(!document.createElement('canvas').getContext('2d'))throw Error('canvas-disabled');
+    })().catch(e=>{window.fixtureOK=false;window.fixtureError=e.message;console.error(e)});
+    </script>""",
     "/media":b"""<script>
     window.fixtureReady=(async()=>{
       const audio=document.createElement('audio'),video=document.createElement('video');

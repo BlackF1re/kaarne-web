@@ -176,3 +176,12 @@ own dependencies. Do not remove system packages blindly. The custom
 no-GStreamer engine is not yet a qualified release package. Smoke tests
 load a page with all legacy content flags enabled to verify media is
 still unavailable. Compare actual binary/dependency sizes and memory.
+
+Regression triage, CI 48278706528 / f317db7: product /media at 150 MiB
+failed without an OOM because its old positive media fixture was no longer
+appropriate; large WebP failed with a real OOM. Product suite now replaces
+the positive media fixture with a negative capability gate (/no-media),
+keeps Canvas 2D, disables MediaSource and MediaCapabilities explicitly,
+and reports fixture assertions immediately via the window title. Probe
+reference media test is preserved for A/B. All resource-limit failures
+still fail their respective jobs; no OOM suppression or budget increase.

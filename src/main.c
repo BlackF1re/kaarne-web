@@ -345,6 +345,7 @@ static void apply_content(Tab *t) {
     /* The RTC setter enables capture when true, but does not disable it
        when false. Keep the two settings consistent. */
     g_object_set(s,"enable-media-stream",!!(t->content & WEBRTC),NULL);
+    if(reader_no_media())g_object_set(s,"enable-mediasource",FALSE,"enable-media-capabilities",FALSE,NULL);
     webkit_settings_set_media_playback_requires_user_gesture(s,!(t->content & AUTOPLAY));
     apply_resource_features(s,t->content);
     filters_apply(t);

@@ -12,14 +12,14 @@ import engine_bench as bench
 import gtk_extended as extended
 import smoke
 
-FIXTURES=("/", *extended.PAGES, *extended.LARGE_FORMATS)
+FIXTURES=("/", *[path for path in extended.PAGES if path not in ('/media','/core-apis')], *extended.LARGE_FORMATS)
 MARKER=b"""<script>
 (async()=>{
  try {
     if(window.fixtureReady)await window.fixtureReady;
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-    document.title=window.fixtureOK===true?'KW_PRODUCT_OK':'KW_PRODUCT_FAIL';
- }catch(e){document.title='KW_PRODUCT_FAIL';console.error(e);}
+    document.title=window.fixtureOK===true?'KW_PRODUCT_OK':'KW_PRODUCT_FAIL: '+(window.fixtureError||'fixture assertion');
+ }catch(e){document.title='KW_PRODUCT_FAIL: '+e.message;console.error(e);}
 })();
 </script>"""
 

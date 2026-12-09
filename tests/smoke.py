@@ -31,7 +31,8 @@ HTML = b"""<!doctype html><meta charset="utf-8">
        plays(video,['video/mp4','video/webm']) ||
        typeof AudioContext==='function' || typeof OfflineAudioContext==='function' ||
        (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) ||
-       typeof RTCPeerConnection==='function')
+       typeof RTCPeerConnection==='function' || typeof MediaSource==='function' ||
+       typeof VideoDecoder==='function' || typeof AudioDecoder==='function')
        throw Error('reader media policy not effective');
  }
  if (privateFixture && (stored || cookie)) throw Error('regular profile leaked into private tab');
@@ -43,7 +44,7 @@ HTML = b"""<!doctype html><meta charset="utf-8">
  localStorage.setItem('kaarne-test','ok');
  document.cookie='kaarne-test=ok; Max-Age=3600; Path=/; SameSite=Lax';
  document.title = privateFixture ? 'KW_PRIVATE_OK' : repeat ? 'KW_PROFILE_OK' : location.pathname.endsWith('/second') ? 'KW_SECOND_OK' : 'KW_RENDER_OK';
-})().catch(e => { document.title='KW_FAIL'; document.body.textContent=e.message; });
+})().catch(e => { document.title='KW_FAIL: '+e.message; document.body.textContent=e.message; });
 </script>"""
 REQUESTS = []
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -78,6 +79,10 @@ def find_window(proc,title,timeout=90):
         found=subprocess.run(['xdotool','search','--onlyvisible','--name',title],capture_output=True,text=True)
         if found.returncode==0 and found.stdout.strip():
             return found.stdout.splitlines()[0]
+        failed=subprocess.run(['xdotool','search','--onlyvisible','--name','^KW_(PRODUCT_)?FAIL'],capture_output=True,text=True)
+        if failed.returncode==0 and failed.stdout.strip():
+            detail=subprocess.run(['xdotool','getwindowname',failed.stdout.splitlines()[0]],capture_output=True,text=True)
+            raise RuntimeError('fixture failed: '+detail.stdout.strip())
         time.sleep(.25)
     raise RuntimeError(f'timed out waiting for {title}')
 
