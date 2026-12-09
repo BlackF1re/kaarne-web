@@ -3,10 +3,10 @@ on:
   # Push filters compare this push, not the entire stacked PR diff.
   push:
     branches: ['main', 'optimization/**', 'experiment/**']
-    paths: ['experiments/cortex-a8/**','experiments/arm-vm/**','tests/webp_direct.c','tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/generate_images.py','.github/workflows/cortex-a8-engine.yml']
+    paths: ['experiments/cortex-a8/**','experiments/arm-vm/**','tests/webp_direct.c','tests/engine_bench.py','tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/generate_images.py','.github/workflows/cortex-a8-engine.yml']
   pull_request:
     types: [opened, reopened]
-    paths: ['experiments/cortex-a8/**','experiments/arm-vm/**','tests/webp_direct.c','tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/generate_images.py','.github/workflows/cortex-a8-engine.yml']
+    paths: ['experiments/cortex-a8/**','experiments/arm-vm/**','tests/webp_direct.c','tests/engine_bench.py','tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/generate_images.py','.github/workflows/cortex-a8-engine.yml']
   workflow_dispatch:
     inputs:
       profile:
@@ -69,7 +69,7 @@ jobs:
     needs: engine
     if: ${{ !cancelled() && inputs.phase != 'configure' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:

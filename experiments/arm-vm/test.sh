@@ -57,6 +57,15 @@ if [ -s /etc/kw-engine-lab ]; then
             done
         done
     done
+    # Validate GTK shell's dynamic API resolution and real page rendering
+    # with the selected feature-pruned library, not only the C probe.
+    if ! runuser -u tester -- env XDG_RUNTIME_DIR=/run/kw-runtime \
+        LD_LIBRARY_PATH="$prefix/lib" KAARNE_WEB_JSC_PROFILE=compact \
+        KAARNE_WEB_MEMORY_PROFILE=compact \
+        dbus-run-session -- xvfb-run -a -s '-screen 0 758x1024x16' \
+        python3 -B /src/tests/smoke.py /usr/bin/kaarne-web arm-js; then
+        failed=1
+    fi
     exit "$failed"
 fi
 # Keep sandbox enabled, with no public network (the VM has no NIC).

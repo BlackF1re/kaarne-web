@@ -8,7 +8,7 @@ Type=oneshot
 ExecStart=/usr/local/sbin/kw-vm-test
 StandardOutput=journal+console
 StandardError=journal+console
-TimeoutStartSec=20min
+TimeoutStartSec=50min
 
 [Install]
 WantedBy=multi-user.target

@@ -149,3 +149,12 @@ instantiate PDF.js. Open saved files through the desktop file manager;
 no downloaded file is executed or automatically opened. A smoke fixture
 checks the PDF chooser/cancellation. Existing saved website preferences
 are retained. These default changes do not imply measured RAM savings.
+
+Installed .deb measurements (CI 48268212114, prior revision): all seven
+fixtures passed at 160 MiB, six of seven at 150 MiB for each heap policy.
+Only large WebP OOMed at 150 MiB. JS peak 144.07 -> 129.44 MiB at 160,
+143.76 -> 129.64 MiB at 150. These are amd64 cgroup peaks including the
+fixture infrastructure, not hardware figures. Custom VM additionally
+starts the actual GTK browser with the selected library to check the
+public API ABI after feature pruning. Custom build/VM and runtime changes
+remain experimental until their own CI is complete.

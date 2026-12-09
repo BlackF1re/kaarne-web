@@ -18,7 +18,7 @@ sudo chmod 644 vmlinuz initrd.img
 truncate -s 4G guest.ext4
 sudo mkfs.ext4 -q -F -d rootfs guest.ext4
 sudo rm -rf rootfs
-timeout 35m qemu-system-arm -machine virt -cpu cortex-a15 -m 768 -smp 1 \
+timeout 55m qemu-system-arm -machine virt -cpu cortex-a15 -m 768 -smp 1 \
     -nographic -no-reboot -nic none -kernel vmlinuz -initrd initrd.img \
     -drive if=none,file=guest.ext4,format=raw,id=guest \
     -device virtio-blk-device,drive=guest \
