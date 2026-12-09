@@ -30,7 +30,7 @@ timeout 55m qemu-system-arm -machine virt -cpu cortex-a15 -m 768 -smp 1 \
 python3 - results/serial.log <<'PY'
 import re, sys
 lines = open(sys.argv[1], encoding='utf-8', errors='replace').read().splitlines()
-pattern = re.compile(r'^(?:\\[\\s*\\d+\\.\\d+\\]\\s+kw-vm-test\\[\\d+\\]:\\s+)?KW_VM_RESULT=(\\d+)\\s*$')
+pattern = re.compile(r'^(?:\[\s*\d+\.\d+\]\s+kw-vm-test\[\d+\]:\s+)?KW_VM_RESULT=(\d+)\s*$')
 results = [int(m.group(1)) for line in lines if (m := pattern.fullmatch(line))]
 print('Guest result sentinels:', results)
 raise SystemExit(0 if results == [0] else 1)

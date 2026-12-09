@@ -65,6 +65,10 @@ jobs:
           (( jobs > 4 )) && jobs=4
           echo "Build workers: $jobs; available host memory: ${available} MiB"
           docker run --rm -e JOBS="$jobs" -v "$PWD/engine-cache:/cache" -v "$PWD/out:/out" kw-cortex-a8 "$PROFILE" "$PHASE"
+      - name: Make container-written cache readable by runner
+        if: always()
+        run: |
+          if [ -d engine-cache ]; then sudo chown -R "$(id -u):$(id -g)" engine-cache; fi
       - name: Save compiler cache even when capability qualification fails
         if: always()
         uses: actions/cache/save@v4
