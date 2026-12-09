@@ -1,6 +1,11 @@
 name: Cortex-A8 WebKitGTK
 on:
+  # Push filters compare this push, not the entire stacked PR diff.
+  push:
+    branches: ['main', 'optimization/**', 'experiment/**']
+    paths: ['experiments/cortex-a8/**','experiments/arm-vm/**','tests/webp_direct.c','tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/generate_images.py','.github/workflows/cortex-a8-engine.yml']
   pull_request:
+    types: [opened, reopened]
     paths: ['experiments/cortex-a8/**','experiments/arm-vm/**','tests/webp_direct.c','tests/gtk_extended.py','tests/gtk_extended_probe.c','tests/generate_images.py','.github/workflows/cortex-a8-engine.yml']
   workflow_dispatch:
     inputs:
@@ -17,8 +22,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cortex-a8-engine-${{ github.ref }}
-  cancel-in-progress: true
+  group: cortex-a8-engine-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: false
 jobs:
   engine:
     runs-on: ubuntu-24.04

@@ -113,3 +113,11 @@ no swap. Compare the stock JSC heap with KAARNE_WEB_JSC_PROFILE=compact.
 Each fixture starts in a fresh network-isolated cgroup. Failure or an
 OOM event fails the test; the results are not device PSS or ARM timing.
 This separates browser integration costs from the standalone WebKit probe.
+
+Long-running engine and ARM VM qualification jobs must finish instead of
+being repeatedly cancelled by shell-only commits. Engine builds trigger on
+changes to their own recipe and decoder fixture paths on project branches
+(or PR opening / reopening / explicit dispatch), rather than on every
+change to the stacked pull request. ARM VM keeps testing new UI revisions
+but lets an already-running job finish. Results must always be associated
+with the source revision tested.
