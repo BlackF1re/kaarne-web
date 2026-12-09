@@ -4,6 +4,7 @@ import argparse
 import http.server
 import json
 import os
+from pathlib import Path
 import struct
 import threading
 import zlib
@@ -18,6 +19,10 @@ bench.VARIANTS.update({
     # These are soft growth targets, not heap caps; JIT/Wasm remain enabled.
     "heap-mild":{"JSC_dumpOptions":"1","JSC_smallHeapGrowthFactor":"1.5","JSC_mediumHeapGrowthFactor":"1.3"},
     "heap-tight":{"JSC_dumpOptions":"1","JSC_smallHeapGrowthFactor":"1.25","JSC_mediumHeapGrowthFactor":"1.2","JSC_largeHeapGrowthFactor":"1.15"},
+    # JSC heap heuristics otherwise see host physical RAM in a container.
+    "ram-160":{"JSC_dumpOptions":"1","JSC_forceRAMSize":"167772160"},
+    "heap-min":{"JSC_dumpOptions":"1","JSC_largeHeapSize":"8388608","JSC_mediumHeapSize":"2097152","JSC_smallHeapSize":"524288"},
+    "ram-min-no-gl":{"JSC_dumpOptions":"1","JSC_forceRAMSize":"167772160","JSC_largeHeapSize":"8388608","JSC_mediumHeapSize":"2097152","JSC_smallHeapSize":"524288","KAARNE_PROBE_NO_GL":"1"},
 })
 
 def png(index):
@@ -67,9 +72,43 @@ PAGES={
     })().catch(()=>window.fixtureOK=false);
     </script>""",
 }
+LARGE_PAGE=b"""<script>
+window.fixtureReady=(async()=>{
+    const img=new Image();
+    img.src=location.pathname+'/asset';
+    img.width=360;
+    document.querySelector('article').append(img);
+    await img.decode();
+    if(img.naturalWidth!==3072 || img.naturalHeight!==2048)throw Error('intrinsic size');
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    const c=document.createElement('canvas');c.width=c.height=1;
+    const ctx=c.getContext('2d');
+    const coords=[[768,512],[2304,512],[768,1536],[2304,1536]];
+    const colors=[[224,32,48],[32,192,80],[48,64,224],[224,208,32]];
+    function verify(){
+      coords.forEach(([x,y],i)=>{
+        ctx.drawImage(img,x,y,1,1,0,0,1,1);
+        const p=ctx.getImageData(0,0,1,1).data;
+        if(colors[i].some((v,j)=>Math.abs(v-p[j])>12))throw Error('source pixel');
+      });
+    }
+    verify();
+    img.width=3072;
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    verify();
+    img.width=360;
+})().catch(e=>{console.error(e);window.fixtureOK=false});
+</script>"""
+LARGE_FORMATS={"/large-jpeg":("jpg","image/jpeg"),"/large-webp":("webp","image/webp"),"/large-png":("png","image/png")}
+
 class Server(bench.Server):
     def do_GET(self):
-        if self.path in PAGES:
+        if self.path in LARGE_FORMATS:
+            data=bench.HTML+LARGE_PAGE;mime='text/html; charset=utf-8'
+        elif self.path.endswith('/asset') and self.path[:-6] in LARGE_FORMATS:
+            ext,mime=LARGE_FORMATS[self.path[:-6]]
+            data=(Path(os.environ.get('KAARNE_IMAGE_FIXTURES','/opt/kaarne-images'))/('large.'+ext)).read_bytes()
+        elif self.path in PAGES:
             data=bench.HTML+PAGES[self.path];mime="text/html; charset=utf-8"
         elif self.path.startswith("/image-") and self.path.endswith(".png"):
             try:data=IMAGES[int(self.path[7:-4])];mime="image/png"
@@ -82,7 +121,7 @@ def main():
     p.add_argument("binary")
     p.add_argument("--variant",required=True,choices=bench.VARIANTS)
     p.add_argument("--repeat",type=int,default=2)
-    p.add_argument("--fixture",choices=("/","/heavy","/images","/js","/media","/features"))
+    p.add_argument("--fixture",choices=("/","/heavy","/images","/js","/media","/features",*LARGE_FORMATS))
     p.add_argument("--repeat-index",type=int,default=1)
     args=p.parse_args()
     if os.geteuid()==0 or args.repeat<1 or args.repeat_index<1:p.error("regular user and positive repeat required")

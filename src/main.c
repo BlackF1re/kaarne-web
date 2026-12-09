@@ -299,9 +299,6 @@ static void apply_resource_features(WebKitSettings *settings,guint content){
         if(!g_strcmp0(g_getenv("KAARNE_WEB_SOFTWARE_CANVAS"),"1") &&
            (!g_strcmp0(id,"CanvasUsesAcceleratedDrawing") || !g_strcmp0(id,"CanvasUsesAcceleratedDrawingEnabled")))
             webkit_settings_set_feature_enabled(settings,feature,FALSE);
-        else if(!g_strcmp0(g_getenv("KAARNE_WEB_IMAGE_SUBSAMPLING"),"1") &&
-                (!g_strcmp0(id,"ImageSubsampling") || !g_strcmp0(id,"ImageSubsamplingEnabled")))
-            webkit_settings_set_feature_enabled(settings,feature,TRUE);
         else if(!g_strcmp0(id,"ServiceWorkers") || !g_strcmp0(id,"ServiceWorkersEnabled"))
             webkit_settings_set_feature_enabled(settings,feature,!!(content&SERVICE_WORKERS));
         else if(!g_strcmp0(id,"SpeculationRulesPrefetch") || !g_strcmp0(id,"SpeculationRulesPrefetchEnabled"))

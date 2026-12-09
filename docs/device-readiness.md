@@ -33,3 +33,15 @@ explicitly discard the original live page, except protected or busy
 pages. The reader remains text-only, not a full article extractor.
 Image subsampling is an opt-in feature probe, not a proven decoder
 optimization; do not enable without pixel correctness measurements.
+
+Further software qualification: GTK's BitmapImageDescriptor only selects
+subsampling levels under USE(CG); ScalableImageDecoder ignores the level.
+A preference toggle is not an implementation for GTK, and was removed.
+Large JPEG, WebP and PNG fixtures now check intrinsic dimensions, source
+pixels before and after zoom and pressure in independent cgroups. The
+custom engine recipe includes optional 5/10 Hz coordinated-compositor
+coalescing (KAARNE_WEB_COMPOSITOR_RATE), disabled by default; it delays
+pending paint scheduling, not JS or the physical E Ink driver. Actual
+frame pacing and visual correctness remain unverified. The JSC experiment
+now compares forceRAMSize and minimum heap targets; do not enable them
+without results. No claim of a decoder port or restored ARMv7 JIT.

@@ -136,11 +136,11 @@ def measure(binary,url,profile,width,height,seconds,label,variant,repeat):
         def read_errors():
             for line in proc.stderr:
                 if len(errors)<100:errors.append(line.strip())
-        threading.Thread(target=read_errors,daemon=True).start()
+        stderr_thread=threading.Thread(target=read_errors,daemon=True);stderr_thread.start()
         q=queue.Queue()
         def reader():
             for line in proc.stdout:q.put(line.strip())
-        threading.Thread(target=reader,daemon=True).start()
+        stdout_thread=threading.Thread(target=reader,daemon=True);stdout_thread.start()
         reports=[];ready=None;fixture=None;engine=None
         begin=time.monotonic();next_sample=begin; canvas=None
         try:
@@ -178,6 +178,7 @@ def measure(binary,url,profile,width,height,seconds,label,variant,repeat):
             after_cgroup=cgroup_state()
             proc.send_signal(signal.SIGTERM)
             if proc.wait(timeout=15)!=0:raise RuntimeError("Engine shutdown failed")
+            stderr_thread.join(timeout=3);stdout_thread.join(timeout=3)
             # dumpOptions=1 reports overridden values; environment alone is not
             # evidence that a JSC build accepted a tuning option.
             effective={}
