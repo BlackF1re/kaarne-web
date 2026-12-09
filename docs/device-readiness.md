@@ -105,3 +105,11 @@ Unload current page is an explicit menu/ Ctrl+Shift+U action; active
 media, capture, downloads and pinned tabs remain protected. Unchanged
 session files are not rewritten. The new compact UI fixture exercises
 unload, restoration, one-slot switching and URL-only persistence.
+
+Installed browser memory budget: a new native Debian amd64 workflow tests
+the actual .deb, GTK shell, default compact E Ink settings, software
+render profile and local JS/image fixtures at 150/160 MiB, one CPU and
+no swap. Compare the stock JSC heap with KAARNE_WEB_JSC_PROFILE=compact.
+Each fixture starts in a fresh network-isolated cgroup. Failure or an
+OOM event fails the test; the results are not device PSS or ARM timing.
+This separates browser integration costs from the standalone WebKit probe.
